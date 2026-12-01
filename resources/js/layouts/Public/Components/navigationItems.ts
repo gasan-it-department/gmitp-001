@@ -46,6 +46,12 @@ export const useNavigation = (): NavigationItem[] => [
     id: "facilities"
   },
   {
+    title: "Cemetery",
+    route: ({ municipality }) => ({ url: `/${municipality}/cemetery/locator`, method: 'get' }),
+    icon: MapPinned,
+    id: "cemetery"
+  },
+  {
     title: "Transparency",
     route: transparency.index,
     icon: ShieldCheck,

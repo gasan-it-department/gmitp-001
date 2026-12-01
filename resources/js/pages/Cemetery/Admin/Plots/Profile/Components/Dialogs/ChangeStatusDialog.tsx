@@ -8,6 +8,7 @@ import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { useForm } from '@inertiajs/react';
 import { Loader2, Settings2 } from 'lucide-react';
 import { FormEvent, useState } from 'react';
+import { profileDialog } from '../Helpers';
 
 export function ChangeStatusDialog({
     municipality,
@@ -59,7 +60,7 @@ export function ChangeStatusDialog({
                     Change Status
                 </Button>
             )}
-            <DialogContent>
+            <DialogContent className={profileDialog}>
                 <form onSubmit={submit}>
                     <DialogHeader>
                         <DialogTitle>Change Plot Status</DialogTitle>

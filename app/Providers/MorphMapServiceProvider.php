@@ -99,6 +99,8 @@ class MorphMapServiceProvider extends ServiceProvider
             'cemetery_section' => CemeterySection::class,
             'cemetery_site' => CemeterySite::class,
             'cemetery_service_request' => CemeteryServiceRequest::class,
+            'cemetery_map_location' => \App\Core\Cemetery\Models\CemeteryMapLocation::class,
+            'cemetery_map_background' => \App\Core\Cemetery\Models\CemeteryMapBackground::class,
             'municipality_hotline' => MunicipalityHotline::class,
             'support_ticket' => SupportTicket::class,
             'support_ticket_reply' => SupportTicketReply::class,

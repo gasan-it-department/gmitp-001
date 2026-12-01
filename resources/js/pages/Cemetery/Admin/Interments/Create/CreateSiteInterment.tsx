@@ -37,6 +37,9 @@ export default function CreateSiteInterment({ municipality, site, decedents, ava
         cemetery_site_id: site.id,
         decedent_id: preselected_decedent_id ?? '',
         plot_id: '',
+        historical: false,
+        historical_source: '',
+        historical_requester: { name: '', relationship: '', contact: '', address: '' },
         interment_date: '',
         type: 'initial',
         notes: '',
@@ -282,9 +285,28 @@ export default function CreateSiteInterment({ municipality, site, decedents, ava
 
                     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                         <h2 className="mb-4 border-b border-slate-100 pb-3 font-semibold text-slate-900">Interment Details</h2>
+                        <label className="mb-4 flex items-center gap-2">
+                            <input type="checkbox" checked={data.historical} onChange={(e) => setData('historical', e.target.checked)} />
+                            Encoding an existing burial from historical records
+                        </label>
+                        {data.historical && (
+                            <label className="mb-4 block">
+                                Historical source (required)
+                                <textarea
+                                    required
+                                    maxLength={1000}
+                                    className="block w-full rounded border p-2"
+                                    placeholder="Section A register, page 12"
+                                    value={data.historical_source}
+                                    onChange={(e) => setData('historical_source', e.target.value)}
+                                />
+                                {errors.historical_source}
+                                <small>Leave unknown dates blank. A recorded requester is not proof of consent.</small>
+                            </label>
+                        )}
                         <div className="grid gap-4 md:grid-cols-2">
                             <DatePicker
-                                label="Interment Date *"
+                                label={data.historical ? 'Interment Date (if known)' : 'Interment Date *'}
                                 disableFuture
                                 value={data.interment_date}
                                 onChange={updateIntermentDate}
@@ -310,188 +332,209 @@ export default function CreateSiteInterment({ municipality, site, decedents, ava
                             </div>
                         </div>
 
-                        <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                            <div className="flex flex-col gap-1 border-b border-slate-200 pb-3">
-                                <h3 className="text-sm font-semibold text-slate-900">Requesting Party / Authorization</h3>
-                                <p className="text-sm text-slate-500">
-                                    Record who requested this cemetery action. This is separate from the plot leaseholder record.
-                                </p>
-                            </div>
-
-                            {selectedPlot?.active_lease ? (
-                                <div className="mt-4 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm text-indigo-950">
-                                    <p className="text-xs font-semibold tracking-wide uppercase">Active Leaseholder</p>
-                                    <p className="mt-1 font-medium">{selectedPlot.active_lease.leaseholder_name}</p>
-                                    <p className="mt-1 text-xs text-indigo-700">
-                                        {selectedPlot.active_lease.leaseholder_contact ?? 'No contact recorded'}
-                                        {selectedPlot.active_lease.leaseholder_relationship
-                                            ? ` / ${selectedPlot.active_lease.leaseholder_relationship}`
-                                            : ''}
+                        {data.historical && (
+                            <fieldset className="my-4 grid gap-3 md:grid-cols-2">
+                                <legend className="font-medium">Requester as written in the historical record (optional)</legend>
+                                <p className="text-sm md:col-span-2">A name alone is enough. Leave anything not documented blank.</p>
+                                {(['name', 'relationship', 'contact', 'address'] as const).map((key) => (
+                                    <label key={key} className="block capitalize">
+                                        {key}
+                                        <input
+                                            className="block w-full rounded border p-2"
+                                            value={data.historical_requester[key]}
+                                            maxLength={{ name: 255, relationship: 100, contact: 100, address: 500 }[key]}
+                                            onChange={(e) => setData('historical_requester', { ...data.historical_requester, [key]: e.target.value })}
+                                        />
+                                    </label>
+                                ))}
+                            </fieldset>
+                        )}
+                        {!data.historical && (
+                            <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                                <div className="flex flex-col gap-1 border-b border-slate-200 pb-3">
+                                    <h3 className="text-sm font-semibold text-slate-900">Requesting Party / Authorization</h3>
+                                    <p className="text-sm text-slate-500">
+                                        Record who requested this cemetery action. This is separate from the plot leaseholder record.
                                     </p>
                                 </div>
-                            ) : (
-                                <div className="mt-4 rounded-lg border border-amber-100 bg-amber-50 p-3 text-sm text-amber-900">
-                                    No active plot lease is recorded yet. The requester will be saved as the action contact; leaseholder details can
-                                    be added later from the Plot Profile.
-                                </div>
-                            )}
 
-                            <div className="mt-4 grid gap-4 md:grid-cols-2">
-                                <div>
-                                    <label className="mb-1 block text-sm font-medium text-slate-700">Requesting Party Name *</label>
-                                    <Input
-                                        value={data.requesting_party_name}
-                                        onChange={(event) => setData('requesting_party_name', event.target.value)}
-                                        placeholder="e.g. JUAN DELA CRUZ"
-                                        required
-                                    />
-                                    {errors.requesting_party_name && <p className="mt-1 text-xs text-red-600">{errors.requesting_party_name}</p>}
-                                </div>
-                                <div>
-                                    <label className="mb-1 block text-sm font-medium text-slate-700">Relationship / Role *</label>
-                                    <Input
-                                        value={data.requesting_party_relationship}
-                                        onChange={(event) => setData('requesting_party_relationship', event.target.value)}
-                                        placeholder="e.g. SPOUSE, CHILD, AUTHORIZED REPRESENTATIVE"
-                                        required
-                                    />
-                                    {errors.requesting_party_relationship && (
-                                        <p className="mt-1 text-xs text-red-600">{errors.requesting_party_relationship}</p>
-                                    )}
-                                </div>
-                                <div>
-                                    <label className="mb-1 block text-sm font-medium text-slate-700">Contact Number</label>
-                                    <Input
-                                        value={data.requesting_party_contact}
-                                        onChange={(event) => setData('requesting_party_contact', event.target.value)}
-                                        placeholder="Optional"
-                                    />
-                                    {errors.requesting_party_contact && (
-                                        <p className="mt-1 text-xs text-red-600">{errors.requesting_party_contact}</p>
-                                    )}
-                                </div>
-                                <div>
-                                    <label className="mb-1 block text-sm font-medium text-slate-700">Address</label>
-                                    <Input
-                                        value={data.requesting_party_address}
-                                        onChange={(event) => setData('requesting_party_address', event.target.value)}
-                                        placeholder="Optional"
-                                    />
-                                    {errors.requesting_party_address && (
-                                        <p className="mt-1 text-xs text-red-600">{errors.requesting_party_address}</p>
-                                    )}
-                                </div>
-                            </div>
+                                {selectedPlot?.active_lease ? (
+                                    <div className="mt-4 rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-sm text-indigo-950">
+                                        <p className="text-xs font-semibold tracking-wide uppercase">Active Leaseholder</p>
+                                        <p className="mt-1 font-medium">{selectedPlot.active_lease.leaseholder_name}</p>
+                                        <p className="mt-1 text-xs text-indigo-700">
+                                            {selectedPlot.active_lease.leaseholder_contact ?? 'No contact recorded'}
+                                            {selectedPlot.active_lease.leaseholder_relationship
+                                                ? ` / ${selectedPlot.active_lease.leaseholder_relationship}`
+                                                : ''}
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <div className="mt-4 rounded-lg border border-amber-100 bg-amber-50 p-3 text-sm text-amber-900">
+                                        No active plot lease is recorded yet. The requester will be saved as the action contact; leaseholder details
+                                        can be added later from the Plot Profile.
+                                    </div>
+                                )}
 
-                            {selectedPlot?.active_lease && (
-                                <div className="mt-4 space-y-4">
-                                    <label className="flex items-start gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
-                                        <input
-                                            type="checkbox"
-                                            checked={data.requester_is_leaseholder}
-                                            onChange={(event) =>
-                                                setData({
-                                                    ...data,
-                                                    requester_is_leaseholder: event.target.checked,
-                                                    leaseholder_consent_confirmed: event.target.checked,
-                                                    leaseholder_consent_method: event.target.checked ? 'leaseholder_present' : '',
-                                                    leaseholder_consent_reference: '',
-                                                })
-                                            }
-                                            className="mt-1"
+                                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                                    <div>
+                                        <label className="mb-1 block text-sm font-medium text-slate-700">Requesting Party Name *</label>
+                                        <Input
+                                            value={data.requesting_party_name}
+                                            onChange={(event) => setData('requesting_party_name', event.target.value)}
+                                            placeholder="e.g. JUAN DELA CRUZ"
+                                            required
                                         />
-                                        <span>The requesting party is the active leaseholder shown above.</span>
-                                    </label>
-                                    {errors.requester_is_leaseholder && <p className="text-xs text-red-600">{errors.requester_is_leaseholder}</p>}
+                                        {errors.requesting_party_name && <p className="mt-1 text-xs text-red-600">{errors.requesting_party_name}</p>}
+                                    </div>
+                                    <div>
+                                        <label className="mb-1 block text-sm font-medium text-slate-700">Relationship / Role *</label>
+                                        <Input
+                                            value={data.requesting_party_relationship}
+                                            onChange={(event) => setData('requesting_party_relationship', event.target.value)}
+                                            placeholder="e.g. SPOUSE, CHILD, AUTHORIZED REPRESENTATIVE"
+                                            required
+                                        />
+                                        {errors.requesting_party_relationship && (
+                                            <p className="mt-1 text-xs text-red-600">{errors.requesting_party_relationship}</p>
+                                        )}
+                                    </div>
+                                    <div>
+                                        <label className="mb-1 block text-sm font-medium text-slate-700">Contact Number</label>
+                                        <Input
+                                            value={data.requesting_party_contact}
+                                            onChange={(event) => setData('requesting_party_contact', event.target.value)}
+                                            placeholder="Optional"
+                                        />
+                                        {errors.requesting_party_contact && (
+                                            <p className="mt-1 text-xs text-red-600">{errors.requesting_party_contact}</p>
+                                        )}
+                                    </div>
+                                    <div>
+                                        <label className="mb-1 block text-sm font-medium text-slate-700">Address</label>
+                                        <Input
+                                            value={data.requesting_party_address}
+                                            onChange={(event) => setData('requesting_party_address', event.target.value)}
+                                            placeholder="Optional"
+                                        />
+                                        {errors.requesting_party_address && (
+                                            <p className="mt-1 text-xs text-red-600">{errors.requesting_party_address}</p>
+                                        )}
+                                    </div>
+                                </div>
 
-                                    {needsLeaseholderConsent && (
-                                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-                                            <h4 className="text-sm font-semibold text-amber-950">Leaseholder Authorization Required</h4>
-                                            <p className="mt-1 text-sm text-amber-800">
-                                                The requester is different from the active leaseholder, so record how the leaseholder consent was
-                                                confirmed.
-                                            </p>
-                                            <div className="mt-4 grid gap-4 md:grid-cols-2">
-                                                <div>
-                                                    <label className="mb-1 block text-sm font-medium text-slate-700">Consent Method *</label>
-                                                    <Select
-                                                        value={data.leaseholder_consent_method}
-                                                        onValueChange={(value) =>
-                                                            setData(
-                                                                'leaseholder_consent_method',
-                                                                value as CreateSiteIntermentForm['leaseholder_consent_method'],
-                                                            )
-                                                        }
-                                                    >
-                                                        <SelectTrigger>
-                                                            <SelectValue placeholder="Select consent method" />
-                                                        </SelectTrigger>
-                                                        <SelectContent>
-                                                            <SelectItem value="leaseholder_present">Leaseholder Present</SelectItem>
-                                                            <SelectItem value="verbal_authorization">Verbal Authorization</SelectItem>
-                                                            <SelectItem value="written_authorization">Written Authorization</SelectItem>
-                                                            <SelectItem value="family_attestation">Family Attestation</SelectItem>
-                                                        </SelectContent>
-                                                    </Select>
-                                                    {errors.leaseholder_consent_method && (
-                                                        <p className="mt-1 text-xs text-red-600">{errors.leaseholder_consent_method}</p>
-                                                    )}
+                                {selectedPlot?.active_lease && (
+                                    <div className="mt-4 space-y-4">
+                                        <label className="flex items-start gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+                                            <input
+                                                type="checkbox"
+                                                checked={data.requester_is_leaseholder}
+                                                onChange={(event) =>
+                                                    setData({
+                                                        ...data,
+                                                        requester_is_leaseholder: event.target.checked,
+                                                        leaseholder_consent_confirmed: event.target.checked,
+                                                        leaseholder_consent_method: event.target.checked ? 'leaseholder_present' : '',
+                                                        leaseholder_consent_reference: '',
+                                                    })
+                                                }
+                                                className="mt-1"
+                                            />
+                                            <span>The requesting party is the active leaseholder shown above.</span>
+                                        </label>
+                                        {errors.requester_is_leaseholder && <p className="text-xs text-red-600">{errors.requester_is_leaseholder}</p>}
+
+                                        {needsLeaseholderConsent && (
+                                            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                                                <h4 className="text-sm font-semibold text-amber-950">Leaseholder Authorization Required</h4>
+                                                <p className="mt-1 text-sm text-amber-800">
+                                                    The requester is different from the active leaseholder, so record how the leaseholder consent was
+                                                    confirmed.
+                                                </p>
+                                                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                                                    <div>
+                                                        <label className="mb-1 block text-sm font-medium text-slate-700">Consent Method *</label>
+                                                        <Select
+                                                            value={data.leaseholder_consent_method}
+                                                            onValueChange={(value) =>
+                                                                setData(
+                                                                    'leaseholder_consent_method',
+                                                                    value as CreateSiteIntermentForm['leaseholder_consent_method'],
+                                                                )
+                                                            }
+                                                        >
+                                                            <SelectTrigger>
+                                                                <SelectValue placeholder="Select consent method" />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                <SelectItem value="leaseholder_present">Leaseholder Present</SelectItem>
+                                                                <SelectItem value="verbal_authorization">Verbal Authorization</SelectItem>
+                                                                <SelectItem value="written_authorization">Written Authorization</SelectItem>
+                                                                <SelectItem value="family_attestation">Family Attestation</SelectItem>
+                                                            </SelectContent>
+                                                        </Select>
+                                                        {errors.leaseholder_consent_method && (
+                                                            <p className="mt-1 text-xs text-red-600">{errors.leaseholder_consent_method}</p>
+                                                        )}
+                                                    </div>
+                                                    <div>
+                                                        <label className="mb-1 block text-sm font-medium text-slate-700">Consent Reference *</label>
+                                                        <Input
+                                                            value={data.leaseholder_consent_reference}
+                                                            onChange={(event) => setData('leaseholder_consent_reference', event.target.value)}
+                                                            placeholder="e.g. SIGNED LETTER, CALL WITH ADMIN HEAD"
+                                                            required
+                                                        />
+                                                        {errors.leaseholder_consent_reference && (
+                                                            <p className="mt-1 text-xs text-red-600">{errors.leaseholder_consent_reference}</p>
+                                                        )}
+                                                    </div>
                                                 </div>
-                                                <div>
-                                                    <label className="mb-1 block text-sm font-medium text-slate-700">Consent Reference *</label>
-                                                    <Input
-                                                        value={data.leaseholder_consent_reference}
-                                                        onChange={(event) => setData('leaseholder_consent_reference', event.target.value)}
-                                                        placeholder="e.g. SIGNED LETTER, CALL WITH ADMIN HEAD"
+                                                <label className="mt-4 flex items-start gap-2 rounded border border-amber-200 bg-white px-3 py-2 text-xs text-slate-700">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={data.leaseholder_consent_confirmed}
+                                                        onChange={(event) => setData('leaseholder_consent_confirmed', event.target.checked)}
                                                         required
+                                                        className="mt-0.5"
                                                     />
-                                                    {errors.leaseholder_consent_reference && (
-                                                        <p className="mt-1 text-xs text-red-600">{errors.leaseholder_consent_reference}</p>
-                                                    )}
-                                                </div>
+                                                    <span>I confirm that the active leaseholder authorized this interment request.</span>
+                                                </label>
+                                                {errors.leaseholder_consent_confirmed && (
+                                                    <p className="mt-1 text-xs text-red-600">{errors.leaseholder_consent_confirmed}</p>
+                                                )}
                                             </div>
-                                            <label className="mt-4 flex items-start gap-2 rounded border border-amber-200 bg-white px-3 py-2 text-xs text-slate-700">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={data.leaseholder_consent_confirmed}
-                                                    onChange={(event) => setData('leaseholder_consent_confirmed', event.target.checked)}
-                                                    required
-                                                    className="mt-0.5"
-                                                />
-                                                <span>I confirm that the active leaseholder authorized this interment request.</span>
-                                            </label>
-                                            {errors.leaseholder_consent_confirmed && (
-                                                <p className="mt-1 text-xs text-red-600">{errors.leaseholder_consent_confirmed}</p>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
+                                        )}
+                                    </div>
+                                )}
 
-                            <div className="mt-4 grid gap-4 md:grid-cols-2">
-                                <div>
-                                    <label className="mb-1 block text-sm font-medium text-slate-700">Authorization Evidence</label>
-                                    <Input
-                                        type="file"
-                                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                                        onChange={(event) => setData('authorization_evidence', event.target.files?.[0] ?? null)}
-                                    />
-                                    <p className="mt-1 text-xs text-slate-500">Optional JPG, PNG, WEBP, or PDF. Max 5 MB.</p>
-                                    {errors.authorization_evidence && <p className="mt-1 text-xs text-red-600">{errors.authorization_evidence}</p>}
-                                </div>
-                                <div>
-                                    <label className="mb-1 block text-sm font-medium text-slate-700">Request Notes</label>
-                                    <Input
-                                        value={data.service_request_notes}
-                                        onChange={(event) => setData('service_request_notes', event.target.value)}
-                                        placeholder="Optional requester/authorization notes"
-                                    />
-                                    {errors.service_request_notes && <p className="mt-1 text-xs text-red-600">{errors.service_request_notes}</p>}
+                                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                                    <div>
+                                        <label className="mb-1 block text-sm font-medium text-slate-700">Authorization Evidence</label>
+                                        <Input
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp,application/pdf"
+                                            onChange={(event) => setData('authorization_evidence', event.target.files?.[0] ?? null)}
+                                        />
+                                        <p className="mt-1 text-xs text-slate-500">Optional JPG, PNG, WEBP, or PDF. Max 5 MB.</p>
+                                        {errors.authorization_evidence && (
+                                            <p className="mt-1 text-xs text-red-600">{errors.authorization_evidence}</p>
+                                        )}
+                                    </div>
+                                    <div>
+                                        <label className="mb-1 block text-sm font-medium text-slate-700">Request Notes</label>
+                                        <Input
+                                            value={data.service_request_notes}
+                                            onChange={(event) => setData('service_request_notes', event.target.value)}
+                                            placeholder="Optional requester/authorization notes"
+                                        />
+                                        {errors.service_request_notes && <p className="mt-1 text-xs text-red-600">{errors.service_request_notes}</p>}
+                                    </div>
                                 </div>
                             </div>
-                        </div>
+                        )}
 
-                        {needsPendingDocumentAuthorization && selectedDecedent && (
+                        {!data.historical && needsPendingDocumentAuthorization && selectedDecedent && (
                             <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4">
                                 <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
                                     <div>
@@ -582,9 +625,12 @@ export default function CreateSiteInterment({ municipality, site, decedents, ava
                                 processing ||
                                 !data.decedent_id ||
                                 !data.plot_id ||
-                                !requesterComplete ||
-                                !pendingDocumentAuthorizationComplete ||
-                                !leaseholderConsentComplete
+                                (data.historical
+                                    ? !data.historical_source.trim()
+                                    : !data.interment_date ||
+                                      !requesterComplete ||
+                                      !pendingDocumentAuthorizationComplete ||
+                                      !leaseholderConsentComplete)
                             }
                             className="bg-indigo-700 hover:bg-indigo-800"
                         >

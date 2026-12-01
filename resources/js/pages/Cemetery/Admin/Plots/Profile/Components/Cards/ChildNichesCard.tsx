@@ -4,14 +4,25 @@ import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
 import { Boxes } from 'lucide-react';
 import { AddNicheSlotsDialog } from '../Dialogs/AddNicheSlotsDialog';
-import { EmptyState, toneClasses } from '../Helpers';
+import { EmptyState, profileCard, profileCardTitle, toneClasses } from '../Helpers';
 
 export function ChildNichesCard({ plot, municipality, site }: { plot: PlotProfileType; municipality: MunicipalityType; site: CemeterySiteListItem }) {
+    const tiers = new Map<string, Map<string, typeof plot.child_niches>>();
+    const showRows = plot.child_niches.some((slot) => slot.row && slot.row !== 'R1');
+    for (const slot of plot.child_niches) {
+        const tier = slot.tier_label ? 'Tier ' + slot.tier_label : 'Unspecified tier';
+        const row = slot.row?.replace(/^R(\d+)$/, 'Row $1') || 'Unspecified row';
+        const rows = tiers.get(tier) ?? new Map<string, typeof plot.child_niches>();
+        if (!tiers.has(tier)) tiers.set(tier, rows);
+        if (!rows.has(row)) rows.set(row, []);
+        rows.get(row)!.push(slot);
+    }
+
     return (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <section className={profileCard}>
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 className="text-lg font-semibold text-slate-900">Child Niches</h2>
+                    <h2 className={profileCardTitle}>Child Niches</h2>
                     <p className="text-sm text-slate-500">This row is an apartment container. Interments must target one of its niche rows.</p>
                 </div>
                 <AddNicheSlotsDialog plot={plot} municipality={municipality} site={site} />
@@ -19,26 +30,38 @@ export function ChildNichesCard({ plot, municipality, site }: { plot: PlotProfil
             {plot.child_niches.length === 0 ? (
                 <EmptyState icon={<Boxes size={20} />} text="No child niches are registered under this container." />
             ) : (
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                    {plot.child_niches.map((niche) => (
-                        <Link
-                            key={niche.id}
-                            href={niche.profile_url}
-                            className="rounded-lg border border-slate-200 p-3 transition hover:border-emerald-200 hover:bg-emerald-50/40"
-                        >
-                            <div className="font-mono text-sm font-semibold text-slate-900">{niche.slot_label}</div>
-                            <div className="mt-1 flex items-center justify-between text-xs">
-                                <span
-                                    className={cn(
-                                        'rounded-full px-2 py-0.5 font-medium ring-1 ring-inset',
-                                        toneClasses[niche.status_tone ?? 'slate'],
-                                    )}
-                                >
-                                    {niche.status_label ?? '-'}
-                                </span>
-                                <span className="text-slate-500">{niche.occupancy_label}</span>
-                            </div>
-                        </Link>
+                <div className="space-y-6">
+                    {Array.from(tiers, ([tier, rows]) => (
+                        <section key={tier} className="space-y-3">
+                            <h3 className="font-semibold text-[#183e37]">{tier}</h3>
+                            {Array.from(rows, ([row, niches]) => (
+                                <div key={row}>
+                                    {showRows && <h4 className="mb-2 text-sm font-medium">{row}</h4>}
+                                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
+                                        {niches.map((niche) => (
+                                            <Link
+                                                key={niche.id}
+                                                href={niche.profile_url}
+                                                className="min-w-0 rounded-lg border border-[#dce2da] bg-[#f5f6f1] p-3 transition hover:border-[#1c5b50] hover:bg-[#edf4ef]"
+                                            >
+                                                <div className="text-sm font-semibold wrap-anywhere text-[#183e37]">{niche.slot_label}</div>
+                                                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                    <span
+                                                        className={cn(
+                                                            'rounded-full px-2 py-0.5 font-medium ring-1 ring-inset',
+                                                            toneClasses[niche.status_tone ?? 'slate'],
+                                                        )}
+                                                    >
+                                                        {niche.status_label ?? '-'}
+                                                    </span>
+                                                    <span className="text-slate-500">{niche.occupancy_label}</span>
+                                                </div>
+                                            </Link>
+                                        ))}
+                                    </div>
+                                </div>
+                            ))}
+                        </section>
                     ))}
                 </div>
             )}

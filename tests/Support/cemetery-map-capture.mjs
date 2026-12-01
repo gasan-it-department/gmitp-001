@@ -1,0 +1,824 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import path from 'node:path';
+import puppeteer from 'puppeteer';
+
+// Drive the compiled map with fixture records and a fake phone location.
+const build = path.resolve('public/build');
+const manifest = JSON.parse(await readFile(path.join(build, 'manifest.json'), 'utf8'));
+const entry = manifest['resources/js/app.tsx'];
+const municipality = { id: 'municipality', name: 'Gasan', slug: 'gasan-4905', settings: null };
+const site = { id: 'site-1', name: 'Gasan Cemetery' };
+const mapPath = '/gasan-4905/cemetery/admin/sites/site-1/map';
+const locatorPath = '/gasan-4905/cemetery/locator';
+const reviewPath = '/gasan-4905/cemetery/admin/sites/site-1/locator-review';
+const api = '/api/cemetery-sites/site-1/map';
+const coordinates = [121.85, 13.318];
+const saveRequests = [];
+const blockInventoryRequests = [];
+const reviewChanges = [];
+let locatorVisible = false;
+const backgroundsForReview = [{ id: 'clean', category: 'clean', name: 'Approved site plan', active: true, public_locator: false }];
+const fixtureReference = {
+    site_id: site.id,
+    bounds: [121.849, 13.317, 121.851, 13.319],
+    attribution: 'Test illustration',
+    url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII=',
+};
+const publicWalking = {
+    markers: [
+        { id: 'gate', kind: 'gate', label: 'Main Gate', point: [121.849, 13.318] },
+        { id: 'chapel', kind: 'landmark', label: 'Chapel <East>', point: [121.8503, 13.31824] },
+        { id: 'junction', kind: 'junction', label: 'Walkway access point', point: [121.8497, 13.318] },
+        { id: 'spur', kind: 'junction', label: 'Walkway access point', point: [121.8501, 13.31785] },
+        { id: 'disconnected', kind: 'junction', label: 'Walkway access point', point: [121.8506, 13.3179] },
+    ],
+    walkways: [
+        { start_id: 'gate', end_id: 'junction', points: [[121.8494, 13.3181]] },
+        { start_id: 'junction', end_id: 'chapel', points: [] },
+        { start_id: 'junction', end_id: 'spur', points: [] },
+    ],
+};
+const reviewRows = [
+    { id: 'pedro', preview: { name: 'Pedro Santos', site: site.name, section: 'Section A', plot: 'Lot 1', precision: 'Plot location', points: [[121.8504, 13.3183]], walkway_access_id: 'chapel' } },
+    { id: 'maria', preview: { name: 'Maria Santos', site: site.name, section: 'Section A', plot: 'Lot 2', precision: 'Not mapped', points: [] } },
+];
+let walkingNetwork = { version: 0, markers: [], walkways: [], plot_access: [] };
+const locations = new Map([
+    ['apartment', { kind: 'plot', plot_id: 'apartment', points: [[121.8501, 13.3181]], version: 4 }],
+    ['section', { kind: 'section', section_id: 'section', points: [[121.85, 13.3185]], version: 1 }],
+]);
+const targets = [
+    { id: site.id, kind: 'site', label: site.name, parent_id: null },
+    { id: 'section-a', kind: 'section', label: 'Section A', parent_id: site.id },
+    { id: 'section-c', kind: 'section', label: 'Section C', parent_id: site.id },
+    { id: 'block-b', kind: 'block', label: 'Block B', parent_id: 'section-a' },
+    { id: 'block-c', kind: 'block', label: 'Block C', parent_id: 'section-a' },
+    { id: 'block-d', kind: 'block', label: 'Block B', parent_id: 'section-c' },
+    { id: 'plot-1', kind: 'plot', label: 'Plot 1', parent_id: 'block-b' },
+    { id: 'plot-2', kind: 'plot', label: 'Plot 1', parent_id: 'block-d' },
+    { id: 'plot-3', kind: 'plot', label: 'Plot 1', parent_id: 'block-c' },
+    { id: 'apartment', kind: 'plot', label: 'Apartment A', parent_id: 'block-b' },
+    { id: 'apartment-2', kind: 'plot', label: 'Apartment A', parent_id: 'block-d' },
+];
+const searchResults = [
+    { name: 'Pedro Santos', plot_id: 'plot-1', plot_label: 'Plot 1', decedent_id: 'pedro' },
+    { name: 'Maria Santos', plot_id: 'niche-1', plot_label: 'Apartment A-F2-R1-N03', decedent_id: 'maria' },
+    { name: 'Plot 1', plot_id: 'plot-1', plot_label: 'Plot 1', decedent_id: null },
+    { name: 'Plot 1', plot_id: 'plot-2', plot_label: 'Plot 1', decedent_id: null },
+    { name: 'Apartment A', plot_id: 'apartment', plot_label: 'Apartment A', decedent_id: null },
+];
+const targetFor = (plotId) => targets.find((target) => target.id === (plotId === 'niche-1' ? 'apartment' : plotId));
+const json = (res, data, status = 200) => {
+    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(data));
+};
+const server = createServer(async (req, res) => {
+    try {
+        const url = new URL(req.url, 'http://localhost');
+        if (url.pathname.startsWith('/build/')) {
+            const file = path.resolve(build, url.pathname.slice('/build/'.length));
+            assert.ok(file.startsWith(build + path.sep));
+            res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'application/octet-stream');
+            return res.end(await readFile(file));
+        }
+        if (url.pathname.startsWith('/api/gmitp-001-psgc/municipalities/')) {
+            return json(res, [{ id: 1, name: 'Gasan', is_city: false }]);
+        }
+        if (url.pathname === api) return json(res, { data: { targets: targets.filter((target) => target.kind !== 'plot'), locations: [...locations.values()], backgrounds: [] } });
+        const blockInventory = url.pathname.match(/\/blocks\/([^/]+)\/targets$/);
+        if (blockInventory && url.pathname.startsWith(api)) {
+            const blockId = blockInventory[1];
+            blockInventoryRequests.push(blockId);
+            return json(res, { data: targets.filter((target) => target.kind === 'plot' && target.parent_id === blockId) });
+        }
+        if (url.pathname === api + '/walking-network') {
+            if (req.method === 'PUT') {
+                let raw = '';
+                for await (const part of req) raw += part;
+                const { reason, ...candidate } = JSON.parse(raw);
+                assert.ok(reason);
+                if (candidate.version !== walkingNetwork.version) return json(res, { message: 'Walking network changed.' }, 409);
+                walkingNetwork = { ...candidate, version: candidate.version + 1 };
+            }
+            return json(res, { data: walkingNetwork });
+        }
+        if (url.pathname === api + '/search') {
+            const { search, section_id, block_id, unmapped_only } = Object.fromEntries(url.searchParams);
+            const hits = searchResults.flatMap((result) => {
+                const target = targetFor(result.plot_id);
+                const block = targets.find(({ id }) => id === target.parent_id);
+                const section = targets.find(({ id }) => id === block.parent_id);
+                if (section_id && section_id !== section.id) return [];
+                if (block_id && block_id !== block.id) return [];
+                if (unmapped_only === '1' && locations.get(target.id)?.points.length) return [];
+                if (search ? !result.name.toLowerCase().includes(search.toLowerCase()) : result.decedent_id) return [];
+                return [{ ...result, section_name: section.label, block_name: block.label }];
+            });
+            return json(res, { data: hits });
+        }
+        if (url.pathname.startsWith(api + '/locate/')) {
+            const plot_id = url.pathname.split('/').at(-1);
+            const is_apartment = plot_id === 'niche-1';
+            const target = targetFor(plot_id);
+            const block = targets.find(({ id }) => id === target.parent_id);
+            const section = targets.find(({ id }) => id === block.parent_id);
+            const location = locations.get(target.id) ?? locations.get('section');
+            return json(res, {
+                data: {
+                    plot_id,
+                    label: is_apartment ? 'Apartment A-F2-R1-N03' : 'Plot 1',
+                    section_id: section.id,
+                    block_id: block.id,
+                    section_name: section.label,
+                    block_name: block.label,
+                    mapping_target: { id: target.id, label: target.label, is_apartment },
+                    points: location.points,
+                    precision: location.kind,
+                    occupants: [is_apartment ? 'Maria Santos' : 'Pedro Santos'],
+                    message: 'Fixture location',
+                },
+            });
+        }
+        if (url.pathname === api + '/location' && req.method === 'PUT') {
+            let raw = '';
+            for await (const part of req) raw += part;
+            const body = JSON.parse(raw);
+            saveRequests.push(body);
+            const version = locations.get(body.target_id)?.version ?? 0;
+            if (version !== body.version) return json(res, { message: 'Location changed. Reload before saving.' }, 409);
+            const location = { kind: body.kind, plot_id: body.target_id, points: body.points, version: version + 1 };
+            locations.set(body.target_id, location);
+            return json(res, { data: location });
+        }
+        if ((url.pathname === reviewPath || url.pathname === reviewPath + '/images/clean') && req.method !== 'GET') {
+            let raw = '';
+            for await (const part of req) raw += part;
+            const data = raw ? JSON.parse(raw) : {};
+            reviewChanges.push(req.method);
+            if (req.method === 'PATCH') backgroundsForReview[0].public_locator = data.publish;
+            if (req.method === 'POST') locatorVisible = true;
+            if (req.method === 'DELETE') locatorVisible = false;
+            const query = new URL(req.headers.referer ?? reviewPath, 'http://localhost').search;
+            res.writeHead(303, { Location: reviewPath + query });
+            return res.end();
+        }
+        const publicLocator = url.pathname === locatorPath;
+        const locatorReview = url.pathname === reviewPath;
+        if (url.pathname !== mapPath && !publicLocator && !locatorReview) {
+            res.writeHead(204);
+            return res.end();
+        }
+        const page = {
+            component: locatorReview ? 'Cemetery/Public/LocatorReview' : publicLocator ? 'Cemetery/Public/GraveLocator' : 'Cemetery/Admin/Maps/CemeteryMap',
+            props: {
+                municipality,
+                currentMunicipality: municipality,
+                site,
+                canManage: !url.searchParams.has('viewer'),
+                auth: publicLocator
+                    ? { user: null, roles: {}, permissions: [] }
+                    : { user: { id: 'staff', name: 'Fixture Staff' }, roles: { isAdmin: true }, permissions: ['cemetery.access'] },
+                flash: {},
+                errors: {},
+                ...(publicLocator && {
+                    available: true,
+                    q: 'Pedro',
+                    images: [{ ...fixtureReference, name: 'Approved site plan', category: 'clean' }],
+                    more: false,
+                    walkingBySite: { [site.id]: publicWalking },
+                    results: [{
+                        name: 'Pedro Santos',
+                        site: site.name,
+                        site_id: site.id,
+                        plot: 'Lot 1',
+                        precision: url.searchParams.has('unmapped') ? 'Not mapped' : url.searchParams.has('area') ? 'Section area only' : 'Plot location',
+                        points: url.searchParams.has('unmapped') ? [] : [[121.8504, 13.3183]],
+                        walkway_access_id: url.searchParams.has('area') || url.searchParams.has('unmapped') ? null : 'chapel',
+                    }, ...(url.searchParams.has('two') ? [{
+                        name: 'Maria Santos',
+                        site: site.name,
+                        site_id: site.id,
+                        plot: 'Lot 2',
+                        precision: 'Plot location',
+                        points: [[121.8506, 13.318]],
+                        walkway_access_id: 'disconnected',
+                    }] : [])],
+                }),
+                ...(locatorReview && {
+                    municipality: municipality.slug,
+                    site: site.id,
+                    siteName: site.name,
+                    q: url.searchParams.get('q') ?? '',
+                    rows: url.searchParams.get('q') ? reviewRows.filter(({ preview }) => preview.name.toLowerCase().includes(url.searchParams.get('q').toLowerCase())) : [],
+                    more: false,
+                    visible: locatorVisible,
+                    summary: { total: 2, mapped: 1 },
+                    images: backgroundsForReview,
+                    publishedImages: backgroundsForReview.filter(({ public_locator }) => public_locator).map((background) => ({ ...background, ...fixtureReference })),
+                    previewWalking: publicWalking,
+                }),
+            },
+            url: req.url,
+            version: null,
+        };
+        if (req.headers['x-inertia']) {
+            res.setHeader('X-Inertia', 'true');
+            return json(res, page);
+        }
+        res.setHeader('Content-Type', 'text/html');
+        const data = JSON.stringify(page).replaceAll('&', '&amp;').replaceAll("'", '&#39;');
+        return res.end(
+            `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">${entry.css.map((file) => `<link rel="stylesheet" href="/build/${file}">`).join('')}</head><body><div id="app" data-page='${data}'></div><script type="module" src="/build/${entry.file}"></script></body></html>`,
+        );
+    } catch (error) {
+        json(res, { message: String(error) }, 500);
+    }
+});
+
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+let browser;
+try {
+    browser = await puppeteer.launch({ headless: true, executablePath: process.env.CEMETERY_UI_BROWSER });
+    const page = await browser.newPage();
+    await page.setViewport({ width: 320, height: 680, hasTouch: true });
+    const errors = [];
+    page.setDefaultTimeout(10000);
+    page.on('pageerror', (error) => errors.push(String(error)));
+    await page.evaluateOnNewDocument(() => {
+        window.locationMock = { requests: [], watches: 0 };
+        navigator.geolocation.getCurrentPosition = (success, fail, options) => window.locationMock.requests.push({ success, fail, options });
+        navigator.geolocation.watchPosition = (success) => {
+            window.locationMock.watchSuccess = success;
+            return ++window.locationMock.watches;
+        };
+    });
+    const button = (label) => `::-p-xpath(//button[normalize-space(.)="${label}"])`;
+    const click = (label) => page.locator(button(label)).click();
+    const show = (label) => page.waitForSelector(button(label), { visible: true });
+    const result = (label) => `::-p-xpath(//button[contains(@class, "cemetery-map-result") and span[normalize-space(.)="${label}"]])`;
+    const find = async (name) => {
+        await page.locator('input[type="search"]').fill('Santos');
+        await click('Search');
+        await page.locator(result(name)).click();
+        await page.waitForFunction(() => Boolean(document.querySelector('.cemetery-map-selection strong')));
+    };
+    const provideReading = async (accuracy) => {
+        await page.waitForFunction(() => window.locationMock.requests.length > 0);
+        await page.evaluate(
+            (longitude, latitude, accuracy) => window.locationMock.requests.shift().success({ coords: { longitude, latitude, accuracy } }),
+            ...coordinates,
+            accuracy,
+        );
+        await page.waitForSelector('.cemetery-capture-accuracy', { visible: true }).catch(async (error) => {
+            const geometry = await page.$eval('.leaflet-container', (el) => ({
+                size: [el.clientWidth, el.clientHeight],
+                path: el.querySelector('.cemetery-capture-accuracy')?.outerHTML,
+                marker: el.querySelector('.cemetery-capture-pin')?.outerHTML,
+                svg: el.querySelector('svg')?.outerHTML.slice(0, 400),
+            }));
+            throw new Error(`Accuracy circle did not render: ${JSON.stringify(geometry)}; browser errors: ${errors.join('; ')}`, { cause: error });
+        });
+    };
+
+    await page.goto(origin + mapPath);
+    const sectionSelect = 'select[name="section_id"]';
+    const blockSelect = 'select[name="block_id"]';
+    await page.waitForSelector(`${sectionSelect} option[value="section-a"]`);
+    assert.equal(await page.$eval(blockSelect, (el) => el.disabled), true);
+    await page.select(sectionSelect, 'section-a');
+    assert.deepEqual(await page.$$eval(`${blockSelect} option`, (options) => options.map((option) => option.value)), ['', 'block-b', 'block-c']);
+    await page.select(blockSelect, 'block-b');
+    await page.select(sectionSelect, 'section-c');
+    assert.equal(await page.$eval(blockSelect, (el) => el.value), '');
+    assert.deepEqual(await page.$$eval(`${blockSelect} option`, (options) => options.map((option) => option.value)), ['', 'block-d']);
+    await page.select(sectionSelect, 'section-a');
+    await page.select(blockSelect, 'block-b');
+    await page.click('input[name="unmapped_only"]');
+    await click('Search');
+    await page.waitForSelector(result('Plot 1'), { visible: true });
+    assert.match(await page.$eval('.cemetery-map-results', (el) => el.textContent), /Section A \/ Block B/);
+    assert.equal(await page.$$('.cemetery-map-result').then((buttons) => buttons.length), 1);
+    await page.locator('input[type="search"]').fill('1');
+    await click('Search');
+    await page.waitForSelector(result('Plot 1'), { visible: true });
+    await find('Pedro Santos');
+    assert.match(await page.$eval('.cemetery-map-selection', (el) => el.textContent), /Section A \/ Block B/);
+    await click('Capture Plot Location');
+    assert.equal(await page.evaluate(() => window.locationMock.watches), 0);
+    assert.deepEqual(await page.evaluate(() => window.locationMock.requests[0].options), {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: 15000,
+    });
+    await page.evaluate(() => window.locationMock.requests.shift().fail({ code: 1 }));
+    await page.waitForFunction(() => document.querySelector('.cemetery-map-capture')?.textContent.includes('permission was denied'));
+    assert.equal(await page.$(button('Save Plot Location')), null);
+    await click('Retry Location');
+    await provideReading(8);
+    assert.equal(saveRequests.length, 0, 'Preview must never write a pin');
+    assert.equal(await page.$('.cemetery-map-capture input[type="checkbox"]'), null, 'A section fallback is not an existing plot pin');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+    await page.click('[aria-label="Cemetery map"]', { offset: { x: 45, y: 90 } });
+    await click('Save Plot Location');
+    await page.waitForSelector('.cemetery-map-capture', { hidden: true });
+    await page.waitForFunction(() => document.querySelector('.cemetery-map-results p')?.textContent === 'No records match this search and filters.');
+    const first = saveRequests.at(-1);
+    assert.equal(first.target_id, 'plot-1');
+    assert.equal(first.version, 0);
+    assert.notDeepEqual(first.points[0], coordinates);
+    assert.match(first.reason, /accuracy: 8 m\. Pin adjusted/);
+    await page.waitForFunction(() => !document.querySelector('select[name="section_id"]').matches(':disabled'));
+    await (await page.waitForSelector(button('Clear filters'))).press('Enter');
+    await page.waitForFunction(() => document.querySelector('select[name="section_id"]').value === '');
+    assert.equal(await page.$eval(sectionSelect, (el) => el.value), '');
+    assert.equal(await page.$eval('input[name="unmapped_only"]', (el) => el.checked), false);
+
+    await page.setViewport({ width: 1366, height: 850 });
+    await find('Maria Santos');
+    await click('Capture Plot Location');
+    await click('Cancel Capture');
+    await page.evaluate(() => window.locationMock.requests.shift().success({ coords: { longitude: 0, latitude: 0, accuracy: 1 } }));
+    assert.equal(await page.$('.cemetery-capture-pin'), null, 'Late reading must not restore a canceled capture');
+    await click('Capture Plot Location');
+    await provideReading(4);
+    assert.match(await page.$eval('.cemetery-map-capture', (el) => el.textContent), /not a separate pin for the niche/);
+    await show('Save Plot Location');
+    assert.equal(await page.$eval(button('Save Plot Location'), (el) => el.disabled), true);
+    await page.click('.cemetery-map-capture input[type="checkbox"]');
+    locations.get('apartment').version = 5;
+    await click('Save Plot Location');
+    await page.waitForFunction(() => document.body.textContent.includes('This plot pin changed while you were working'));
+    assert.equal(saveRequests.at(-1).version, 4, 'A concurrent edit must not be silently overwritten');
+    await click('Capture Plot Location');
+    await provideReading(4);
+    await page.click('.cemetery-map-capture input[type="checkbox"]');
+    await click('Save Plot Location');
+    await page.waitForSelector('.cemetery-map-capture', { hidden: true });
+    assert.deepEqual(saveRequests.at(-1), {
+        kind: 'plot',
+        target_id: 'apartment',
+        points: [coordinates],
+        version: 5,
+        reason: 'On-site location capture. Device-reported accuracy: 4 m.',
+    });
+
+    await page.setViewport({ width: 390, height: 750, hasTouch: true });
+    await page.goto(origin + mapPath);
+    const locatorReview = '.cemetery-map-tools a[href$="/locator-review"]';
+    assert.equal(await page.$('header a[href$="/locator-review"]'), null, 'The public locator link should not crowd the heading');
+    assert.equal(await page.$(locatorReview), null, 'Find mode should not show publishing tools');
+    await click('Edit map');
+    await page.waitForSelector(locatorReview, { visible: true });
+    await page.locator('::-p-xpath(//summary[normalize-space(.)="Place a plot pin or draw a boundary"])').click();
+    const targetSelect = 'select[aria-label="Map target"]';
+    const mapOptions = () =>
+        page.$$eval(targetSelect + ' option', (options) => Object.fromEntries(options.map((option) => [option.value, option.textContent.trim()])));
+    const selectedMapTarget = () => page.$eval(targetSelect, (el) => el.value);
+    await page.waitForSelector(`${targetSelect} option[value="section-a"]`);
+    const allOptions = await mapOptions();
+    assert.deepEqual(allOptions, { '': 'Choose existing record', [site.id]: site.name, 'section-a': 'Section A', 'section-c': 'Section C' });
+    assert.deepEqual(blockInventoryRequests, [], 'Find mode and unscoped editing must not load plot inventories');
+    assert.equal(await selectedMapTarget(), '');
+    await page.select(sectionSelect, 'section-a');
+    const sectionOptions = await mapOptions();
+    assert.deepEqual(sectionOptions, {
+        '': 'Choose existing record', [site.id]: site.name, 'section-a': 'Section A',
+        'block-b': 'Section A / Block B', 'block-c': 'Section A / Block C',
+    });
+    assert.deepEqual(blockInventoryRequests, [], 'A multi-block section alone must not load plots');
+    await page.select(blockSelect, 'block-b');
+    await page.waitForSelector(`${targetSelect} option[value="plot-1"]`);
+    assert.deepEqual(blockInventoryRequests, ['block-b']);
+    assert.equal(await page.$('input[type="search"]'), null, 'Edit mode shows area filters without search');
+    assert.deepEqual(await mapOptions(), {
+        '': 'Choose existing record',
+        [site.id]: site.name,
+        'section-a': 'Section A',
+        'block-b': 'Section A / Block B',
+        apartment: 'Section A / Block B / Apartment A',
+        'plot-1': 'Section A / Block B / Plot 1',
+    });
+    assert.equal(await selectedMapTarget(), '', 'An area filter must not pick a record automatically');
+
+    await page.select(targetSelect, 'plot-1');
+    await click('Place pin on map');
+    await page.click('[aria-label="Cemetery map"]', { offset: { x: 45, y: 90 } });
+    await show('Discard draft');
+    await page.locator('::-p-xpath(//label[contains(., "Change reason")]/input)').fill('Fixture draft');
+    await page.select(blockSelect, '');
+    assert.equal(await selectedMapTarget(), 'plot-1', 'Broadening the area must keep the same draft target');
+    assert.equal((await mapOptions()).apartment, undefined, 'Broadening must not restore all plot choices');
+    await show('Discard draft');
+    await page.select(blockSelect, 'block-b');
+
+    let warning = '';
+    page.once('dialog', (dialog) => {
+        warning = dialog.message();
+        void dialog.dismiss();
+    });
+    await page.select(sectionSelect, 'section-c');
+    assert.match(warning, /Discard the unsaved location for Section A \/ Block B \/ Plot 1/);
+    assert.equal(await page.$eval(sectionSelect, (el) => el.value), 'section-a');
+    assert.equal(await selectedMapTarget(), 'plot-1');
+    assert.equal(await page.$eval(button('Save location'), (el) => el.disabled), false);
+
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.select(sectionSelect, 'section-c');
+    assert.equal(await selectedMapTarget(), '');
+    await page.waitForSelector(button('Discard draft'), { hidden: true });
+    assert.equal(await page.$eval(button('Save location'), (el) => el.disabled), true);
+    assert.equal(await page.$eval(blockSelect, (el) => el.value), 'block-d', 'Auto-select the only block when editing');
+    await page.waitForSelector(`${targetSelect} option[value="plot-2"]`);
+    assert.equal((await mapOptions())[site.id], site.name, 'Site boundary must stay available when filtered');
+    assert.equal((await mapOptions())['plot-2'], 'Section C / Block B / Plot 1');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+
+    await page.goto(origin + mapPath);
+    const mapCanvas = '[aria-label="Cemetery map"]';
+    const byLabel = (label) => `::-p-xpath(//label[normalize-space(.)="${label}"]/input)`;
+    const setChecked = async (label, checked) => {
+        const input = await page.waitForSelector(byLabel(label), { visible: true });
+        if ((await input.evaluate((el) => el.checked)) !== checked) await input.press('Space');
+        assert.equal(await input.evaluate((el) => el.checked), checked, label);
+    };
+    const waitForNetworkSave = () =>
+        page.waitForSelector('::-p-xpath(//button[normalize-space(.)="Cancel walking edit" or normalize-space(.)="Cancel drawing"])', { hidden: true });
+    await find('Pedro Santos');
+    await setChecked('Show Path', true);
+    await page.waitForFunction(() => document.querySelector('.cemetery-map-selection')?.textContent.includes('No connected walking route'));
+    await click('Edit map');
+    await page.locator('::-p-xpath(//summary[normalize-space(.)="Edit gates and walkways"])').click();
+    await click('Place Main Gate');
+    await page.click(mapCanvas, { offset: { x: 75, y: 100 } });
+    await click('Save marker');
+    await waitForNetworkSave();
+    const gate = walkingNetwork.markers.find((marker) => marker.kind === 'gate');
+    assert.equal(gate?.label, 'Main Gate');
+    await click('Add marker');
+    await page.locator(byLabel('Marker name')).fill('Section A access');
+    await page.click(mapCanvas, { offset: { x: 175, y: 180 } });
+    await click('Save marker');
+    await waitForNetworkSave();
+    const access = walkingNetwork.markers.find((marker) => marker.kind === 'junction');
+    assert.equal(access?.label, 'Section A access');
+    for (const [name, x] of [
+        ['Chapel', 185],
+        ['Nearby landmark', 187],
+    ]) {
+        await click('Add marker');
+        await page.select('::-p-xpath(//label[contains(., "Marker type")]/select)', 'landmark');
+        await page.locator(byLabel('Marker name')).fill(name);
+        await page.click(mapCanvas, { offset: { x, y: 220 } });
+        await click('Save marker');
+        await waitForNetworkSave();
+    }
+    await page.waitForFunction(() => [...document.querySelectorAll('.cemetery-walking-label')].some((el) => el.textContent === 'Chapel'));
+    // Leaflet briefly keeps outgoing tooltip elements in the DOM during its fade transition.
+    await page.waitForFunction(
+        () =>
+            ![...document.querySelectorAll('.cemetery-walking-label')].some((el) => ['Nearby landmark', 'Section A access'].includes(el.textContent)),
+    );
+    const visibleLabels = await page.$$eval('.cemetery-walking-label', (els) => els.map((el) => el.textContent));
+    assert.ok(visibleLabels.includes('Main Gate'));
+    assert.ok(!visibleLabels.includes('Nearby landmark'));
+    assert.ok(!visibleLabels.includes('Section A access'));
+    await click('Draw walkway');
+    const drawingControls = '[aria-label="Walkway drawing controls"]';
+    const assertDrawingControls = async () => {
+        const controls = await page.$$eval(drawingControls + ' button', (buttons) => buttons.map((button) => {
+            const { width, height, top } = button.getBoundingClientRect();
+            return { width, height, top, disabled: button.disabled };
+        }));
+        assert.equal(controls.length, 3);
+        assert.ok(controls.every(({ height }) => height >= 44), 'Each drawing control has a touch-sized target');
+        assert.ok(Math.abs(controls[0].width - controls[1].width) < 1);
+        assert.equal(controls[0].top, controls[1].top);
+        assert.equal(controls[2].width, await page.$eval(drawingControls, (el) => el.getBoundingClientRect().width));
+        assert.equal(controls[1].disabled, true);
+        assert.equal(controls[2].disabled, true);
+        await show('Cancel drawing');
+    };
+    await assertDrawingControls();
+    await page.click(mapCanvas, { offset: { x: 75, y: 100 } });
+    await page.click(mapCanvas, { offset: { x: 75, y: 180 } });
+    await page.click(mapCanvas, { offset: { x: 175, y: 180 } });
+    await click('Finish walkway');
+    await setChecked('I checked that this walkway is open and walkable.', true);
+    await click('Save walkway');
+    await waitForNetworkSave();
+    assert.equal(walkingNetwork.walkways[0].points.length, 1);
+    const originalWalkway = structuredClone(walkingNetwork.walkways[0]);
+    const dragSavedBend = async () => {
+        await page.select('::-p-xpath(//label[contains(., "Edit saved walkway")]/select)', originalWalkway.id);
+        await setChecked('I checked that this walkway is open and walkable.', true);
+        const handle = await page.waitForSelector('.cemetery-walkway-bend', { visible: true });
+        await handle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        const box = await handle.boundingBox();
+        const x = box.x + box.width / 2,
+            y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 26, y + 12, { steps: 6 });
+        await page.mouse.up();
+        await page.waitForFunction(
+            () =>
+                ![...document.querySelectorAll('label')].find((el) => el.textContent.includes('I checked that this walkway'))?.querySelector('input')
+                    ?.checked,
+        );
+        assert.deepEqual(walkingNetwork.walkways[0], originalWalkway);
+    };
+    await dragSavedBend();
+    await click('Cancel walking edit');
+    await waitForNetworkSave();
+    await dragSavedBend();
+    await setChecked('I checked that this walkway is open and walkable.', true);
+    await click('Save walkway');
+    await waitForNetworkSave();
+    assert.notDeepEqual(walkingNetwork.walkways[0].points, originalWalkway.points);
+    assert.equal(walkingNetwork.walkways[0].points.length, 1);
+    assert.equal(walkingNetwork.walkways[0].start_id, originalWalkway.start_id);
+    assert.equal(walkingNetwork.walkways[0].end_id, originalWalkway.end_id);
+    await click('Draw walkway');
+    const tap = (x, y) => page.click(mapCanvas, { offset: { x, y } });
+    // Start at the saved access marker; return to an interior bend, undo, then reconnect.
+    await tap(175, 180);
+    await tap(230, 150);
+    await tap(250, 120);
+    await tap(275, 120);
+    await tap(285, 180);
+    await tap(230, 200);
+    await tap(232, 151);
+    const connected = '::-p-xpath(//*[@role="status" and contains(., "Connected to existing point 2")])';
+    await page.waitForSelector(connected);
+    assert.equal(await page.$(button('Connect from last point')), null, 'Tapping a draft point reconnects immediately');
+    await page.keyboard.down('Control');
+    await page.keyboard.press('z');
+    await page.keyboard.up('Control');
+    await page.waitForSelector(connected, { hidden: true });
+    await tap(232, 151);
+    await page.waitForSelector(connected);
+    await click('Finish walkway');
+    await setChecked('I checked that this walkway is open and walkable.', true);
+    await click('Save walkway');
+    await waitForNetworkSave();
+    const rimEdgeCount = walkingNetwork.walkways.length;
+    assert.equal(rimEdgeCount, 5, 'The circle is saved without a line across it');
+
+    const previousMarkerIds = new Set(walkingNetwork.markers.map((marker) => marker.id));
+    await click('Draw walkway');
+    await tap(275, 120);
+    await click('Connect here');
+    await tap(334, 102);
+    await click('Finish walkway');
+    await setChecked('I checked that this walkway is open and walkable.', true);
+    await click('Save walkway');
+    await waitForNetworkSave();
+    const connectedWalkways = (id) => walkingNetwork.walkways.filter((e) => e.start_id === id || e.end_id === id);
+    const branchEnd = walkingNetwork.markers.find(
+        (m) => !previousMarkerIds.has(m.id) && connectedWalkways(m.id).length === 1,
+    );
+    assert.ok(branchEnd, 'The branch ends at a separate marker');
+    const branch = connectedWalkways(branchEnd.id)[0];
+    const branchJunction = branch.start_id === branchEnd.id ? branch.end_id : branch.start_id;
+    assert.equal(connectedWalkways(branchJunction).length, 3, 'The branch reuses a junction on the rim');
+    assert.equal(walkingNetwork.walkways.length, rimEdgeCount + 2, 'Only the junction split and the branch should add edges');
+    assert.equal(await page.$eval(button('Link plot access'), (el) => el.disabled), true, 'Linking access needs a block with plots');
+    await page.select(sectionSelect, 'section-a');
+    await page.select(blockSelect, 'block-b');
+    await click('Link plot access');
+    await page.select('select[name="walking_plot"]', 'plot-1');
+    await page.select('select[name="walking_access"]', branchEnd.id);
+    await click('Save plot access');
+    await waitForNetworkSave();
+    assert.deepEqual(walkingNetwork.plot_access, [{ plot_id: 'plot-1', marker_id: branchEnd.id }]);
+
+    await click('Find a grave');
+    await find('Pedro Santos');
+    await click('Layers');
+    await setChecked('Show Walkways', true);
+    await page.waitForSelector('.cemetery-walkway-line', { visible: true });
+    await setChecked('Show Walkways', false);
+    await page.waitForSelector('.cemetery-walkway-line', { hidden: true });
+    await setChecked('Entrances & Landmarks', false);
+    await page.waitForSelector('.cemetery-walking-label', { hidden: true });
+    await click('My location');
+    await page.evaluate(({ latitude, longitude }) => window.locationMock.watchSuccess({ coords: { latitude, longitude, accuracy: 5 } }), {
+        longitude: gate.point[0],
+        latitude: gate.point[1],
+    });
+    await page.waitForSelector('.cemetery-direct-line');
+    await setChecked('Show Path', true);
+    await page.waitForSelector('.cemetery-walking-route', { visible: true });
+    await page.waitForSelector('.cemetery-direct-line', { hidden: true });
+    await page.waitForFunction(() =>
+        [...document.querySelectorAll('.cemetery-walking-label')].some((label) => label.textContent === 'Start: Main Gate'),
+    );
+    await setChecked('Show Path', false);
+    await page.waitForSelector('.cemetery-walking-route', { hidden: true });
+
+    await page.goto(origin + mapPath + '?viewer');
+    await find('Pedro Santos');
+    assert.equal(await page.$(button('Capture Plot Location')), null);
+    assert.equal(await page.$(button('Place Main Gate')), null);
+    await setChecked('Show Path', true);
+    await page.waitForSelector('.cemetery-walking-route', { visible: true });
+    assert.equal(saveRequests.length, 3);
+
+    await page.goto(origin + mapPath + '?plot=niche-1&mode=edit-pin');
+    await page.waitForFunction(() => document.querySelector('select[aria-label="Map target"]')?.value === 'apartment');
+    assert.equal(await page.$eval(blockSelect, (el) => el.value), 'block-b', 'The plot shortcut selects the correct block');
+    await show('Place pin on map');
+    assert.match(await page.$eval('.cemetery-map-tools', (el) => el.textContent), /One apartment pin serves all of its niches/);
+    assert.equal(await page.evaluate(() => window.locationMock.requests.length), 0, 'The shortcut must not request location automatically');
+    await click('Use current location');
+    await page.waitForFunction(() => window.locationMock.requests.length === 1);
+    assert.match(await page.$eval('.cemetery-map-capture', (el) => el.textContent), /Capture location for Apartment A/);
+    await click('Cancel Capture');
+    await click('Place pin on map');
+    await page.click(mapCanvas, { offset: { x: 75, y: 100 } });
+    await page.locator('::-p-xpath(//label[contains(., "Change reason")]/input)').fill('Reviewed apartment pin');
+    await click('Save location');
+    await page.waitForSelector(button('Discard draft'), { hidden: true });
+    assert.equal(saveRequests.at(-1).target_id, 'apartment', 'The shortcut must update the apartment, not the niche');
+    assert.equal(saveRequests.at(-1).version, 6);
+
+    await page.goto(origin + mapPath + '?plot=plot-2&mode=edit-pin');
+    await page.waitForFunction(() => document.querySelector('select[aria-label="Map target"]')?.value === 'plot-2');
+    assert.match(await page.$eval('.cemetery-map-tools', (el) => el.textContent), /shared by everyone interred in this plot/);
+    await page.goto(origin + mapPath + '?viewer&plot=niche-1&mode=edit-pin');
+    await page.waitForSelector('.cemetery-map-selection strong');
+    assert.equal(await page.$(button('Edit map')), null, 'A URL cannot grant edit access');
+    assert.equal(saveRequests.length, 4);
+
+    const connector = '.public-locator-connector';
+    const walkways = '.public-locator-walkways';
+    const walkingRoute = '.public-locator-walking-route';
+    const assertWheelZoom = async (panel) => {
+        const canvas = panel + ' .leaflet-container';
+        const image = canvas + ' img.leaflet-image-layer';
+        await page.waitForSelector(image);
+        const initialWidth = await page.$eval(image, (el) => el.width);
+        await page.locator(canvas).hover();
+        await page.mouse.wheel({ deltaY: -60 });
+        await page.waitForFunction((selector, width) => document.querySelector(selector)?.width > width, {}, image, initialWidth);
+        const zoomedWidth = await page.$eval(image, (el) => el.width);
+        await page.mouse.wheel({ deltaY: 60 });
+        await page.waitForFunction((selector, width) => document.querySelector(selector)?.width < width, {}, image, zoomedWidth);
+    };
+    const publicResult = (label) => `::-p-xpath(//aside[@aria-labelledby="locator-search-heading"]//button[.//span[normalize-space(.)="${label}"]])`;
+    const updateGps = (longitude) => page.evaluate(
+        (lng) => window.locationMock.watchSuccess({ coords: { longitude: lng, latitude: 13.318, accuracy: 12 }, timestamp: Date.now() }),
+        longitude,
+    );
+    for (const areaOnly of [false, true]) {
+        await page.goto(origin + locatorPath + (areaOnly ? '?area' : ''));
+        await page.locator(publicResult('Show on map')).click().catch((error) => {
+            throw new Error('Public locator did not render: ' + errors.join('; '), { cause: error });
+        });
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'locator-map-heading');
+        assert.match(await page.$eval('#locator-burial-details', (el) => el.textContent), /Pedro Santos.*Lot 1/);
+        assert.equal(await page.$eval('#locator-burial-details', (el) => getComputedStyle(el).borderLeftWidth), '0px');
+        await page.waitForSelector('#locator-map-panel [aria-label^="Map orientation"]', { visible: true });
+        await page.waitForFunction(() => Array.from(document.querySelectorAll('.leaflet-tooltip')).some((el) => el.textContent === 'Main Gate'));
+        assert.equal(await page.$eval('.public-locator-landmark', (el) => el.getAttribute('aria-label')), 'Chapel <East>');
+        await page.waitForFunction(() => !Array.from(document.querySelectorAll('.leaflet-tooltip')).some((el) => el.textContent.includes('Chapel')));
+        if (!areaOnly) {
+            await page.keyboard.down('Shift');
+            await page.click('.leaflet-control-zoom-in');
+            await page.keyboard.up('Shift');
+            await page.waitForFunction(() => Array.from(document.querySelectorAll('.leaflet-tooltip')).some((el) => el.textContent === 'Chapel <East>'));
+            await click('Fit map');
+            await page.waitForFunction(() => !Array.from(document.querySelectorAll('.leaflet-tooltip')).some((el) => el.textContent.includes('Chapel')));
+        }
+        assert.equal(await page.$(connector), null, 'No line before opting into location');
+        await click('My location');
+        await page.waitForFunction(() => window.locationMock.watches === 1);
+        await updateGps(121.85);
+        await page.waitForFunction(() => document.querySelector('section[aria-label="Location map"] [role="status"]')?.textContent.includes('12 m'));
+        if (areaOnly) {
+            assert.equal(await page.$(connector), null, 'An approximate section location must not get a connector');
+            assert.equal(await page.$(button('Show walking route')), null, 'An approximate location must not offer a plot route');
+        } else {
+            await page.waitForSelector(connector);
+            const initialPath = await page.$eval(connector, (el) => el.getAttribute('d'));
+            await updateGps(121.8501);
+            await page.waitForFunction((previous) => document.querySelector('.public-locator-connector')?.getAttribute('d') !== previous, {}, initialPath);
+            assert.match(await page.$eval('section[aria-label="Location map"] [role="status"]', (el) => el.textContent), /not a walking route/);
+            assert.equal(await page.$(walkways), null, 'General walkways are opt-in');
+            await click('Show walkways');
+            await page.waitForSelector(walkways);
+            assert.equal(await page.$eval(walkways, (el) => el.getAttribute('d').match(/M/g).length), 3);
+            await click('Show walking route');
+            await page.waitForSelector(walkingRoute);
+            assert.equal(await page.$eval(walkingRoute, (el) => el.getAttribute('stroke-dasharray')), null);
+            assert.ok(await page.$(connector), 'The solid Main Gate route is separate from the dotted GPS guide');
+            assert.equal(await page.evaluate(() => window.locationMock.watches), 1, 'Changing layers must not restart GPS tracking');
+            assert.match(await page.$eval('section[aria-label="Location map"]', (el) => el.textContent), /solid green line from Main Gate to Chapel/);
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+            await click('Show walkways');
+            await page.waitForSelector(walkways, { hidden: true });
+            assert.ok(await page.$(walkingRoute), 'Hiding the network should not hide the selected route');
+        }
+        await click('Stop tracking');
+        await page.waitForSelector(connector, { hidden: true });
+    }
+    await page.goto(origin + locatorPath + '?unmapped');
+    await page.locator(publicResult('Show cemetery map')).click();
+    await page.waitForSelector('.public-locator-gate', { visible: true });
+    assert.equal(await page.$(connector), null, 'No destination line for an unmapped record');
+    await click('Show walkways');
+    await page.waitForSelector(walkways);
+    assert.equal(await page.$(button('Show walking route')), null);
+    await page.setViewport({ width: 1280, height: 850 });
+    await page.goto(origin + locatorPath + '?two');
+    await page.waitForSelector('#locator-map-panel');
+    const layout = await page.evaluate(() => {
+        const search = document.querySelector('aside[aria-labelledby="locator-search-heading"]').getBoundingClientRect();
+        const map = document.querySelector('#locator-map-panel').getBoundingClientRect();
+        return { searchRight: search.right, mapLeft: map.left, mapWidth: map.width };
+    });
+    assert.ok(layout.mapLeft > layout.searchRight && layout.mapWidth > 600, 'Desktop search and the large map should sit side by side');
+    const selectPublicPlace = (name) => page.locator(`::-p-xpath(//aside[@aria-labelledby="locator-search-heading"]//button[strong[normalize-space(.)="${name}"]])`).click();
+    await selectPublicPlace('Pedro Santos');
+    await assertWheelZoom('#locator-map-panel');
+    await click('Show walking route');
+    await page.waitForSelector(walkingRoute);
+    await selectPublicPlace('Maria Santos');
+    assert.match(await page.$eval('#locator-burial-details', (el) => el.textContent), /Maria Santos.*Lot 2/);
+    await page.waitForSelector(walkingRoute, { hidden: true });
+    assert.match(await page.$eval('#locator-map-panel', (el) => el.textContent), /walking route to this location is not yet mapped/);
+    assert.equal(await page.$$('.leaflet-container').then((maps) => maps.length), 1);
+    await page.setViewport({ width: 320, height: 680, hasTouch: true });
+    await page.goto(origin + mapPath);
+    await click('Edit map');
+    await page.locator('::-p-xpath(//summary[normalize-space(.)="Edit gates and walkways"])').click();
+    await click('Draw walkway');
+    await assertDrawingControls();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await click('Cancel drawing');
+    await waitForNetworkSave();
+
+    await page.goto(origin + reviewPath);
+    const reviewTab = async (label) => {
+        await page.locator(`::-p-xpath(//*[@role="tab" and normalize-space(.)="${label}"])`).click();
+        await page.waitForFunction((name) => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent.trim() === name, {}, label);
+    };
+    const confirmReview = async (label) => {
+        await page.locator(`::-p-xpath(//*[@role="alertdialog"]//button[normalize-space(.)="${label}"])`).click();
+        await page.waitForSelector('[role="alertdialog"]', { hidden: true });
+    };
+    await page.waitForSelector('#locator-visibility-heading');
+    assert.match(await page.$eval('section[aria-labelledby="locator-visibility-heading"]', (el) => el.textContent), /Hidden from public/);
+    assert.equal(await page.$(`a[href="${locatorPath}"]`), null);
+    await reviewTab('Map backgrounds');
+    await click('Publish background');
+    await confirmReview('Publish background');
+    await page.waitForFunction(() => document.querySelector('[role="tabpanel"][data-state="active"]')?.textContent.includes('Selected for public use'));
+    await reviewTab('Preview records');
+    await page.locator('#locator-review-name').fill('Santos');
+    await click('Search');
+    const staffPreview = '#locator-staff-preview';
+    const previewRecord = (name) => page.locator(`::-p-xpath(//button[@aria-controls="locator-staff-preview" and strong[normalize-space(.)="${name}"]])`).click();
+    await previewRecord('Maria Santos');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'locator-staff-preview-heading');
+    assert.match(await page.$eval(staffPreview, (el) => el.textContent), /Exact location not yet mapped/);
+    await page.waitForSelector(staffPreview + ' .public-locator-gate', { visible: true });
+    await page.waitForFunction((panel) => document.querySelector(panel + ' img.leaflet-image-layer')?.naturalWidth > 0, {}, staffPreview);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await click('Publish locator');
+    await confirmReview('Publish locator');
+    await page.waitForSelector(`a[href="${locatorPath}"][target="_blank"]`);
+    assert.equal(new URL(page.url()).searchParams.get('q'), 'Santos');
+    await click('Unpublish locator');
+    await confirmReview('Cancel');
+    assert.deepEqual(reviewChanges, ['PATCH', 'POST'], 'Cancelling does not change visibility');
+    await click('Unpublish locator');
+    await confirmReview('Unpublish locator');
+    await page.waitForSelector(`a[href="${locatorPath}"]`, { hidden: true });
+    assert.deepEqual(reviewChanges, ['PATCH', 'POST', 'DELETE']);
+
+    await page.setViewport({ width: 1366, height: 850 });
+    await page.goto(origin + reviewPath + '?q=Santos');
+    await page.waitForSelector(staffPreview);
+    assert.ok(await page.$eval(staffPreview, (preview) => {
+        const results = document.querySelector('section[aria-labelledby="locator-review-search-heading"]');
+        return preview.getBoundingClientRect().left > results.getBoundingClientRect().right;
+    }), 'Desktop record search and preview are side by side');
+    await previewRecord('Pedro Santos');
+    const previewCanvas = staffPreview + ' .leaflet-container';
+    await click('Show walking route');
+    await page.waitForSelector(staffPreview + ' ' + walkingRoute);
+    await assertWheelZoom(staffPreview);
+    await click('Clear');
+    await page.waitForSelector(previewCanvas, { hidden: true });
+    await page.waitForFunction(() => location.search === '');
+    assert.deepEqual(errors, []);
+    console.log('PASS: admin and public maps, including walkways, connected routes, GPS, and wheel zoom.');
+} finally {
+    server.closeAllConnections();
+    await browser?.close();
+    await new Promise((resolve) => server.close(resolve));
+}

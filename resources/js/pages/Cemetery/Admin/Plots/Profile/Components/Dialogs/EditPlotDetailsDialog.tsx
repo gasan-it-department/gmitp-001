@@ -14,6 +14,7 @@ import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { useForm } from '@inertiajs/react';
 import { Edit3, Loader2 } from 'lucide-react';
 import { FormEvent, useState } from 'react';
+import { profileDialog } from '../Helpers';
 
 export function EditPlotDetailsDialog({
     municipality,
@@ -55,11 +56,16 @@ export function EditPlotDetailsDialog({
 
     return (
         <Dialog open={open} onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : close())}>
-            <Button type="button" variant="secondary" onClick={() => setOpen(true)} size="sm">
+            <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOpen(true)}
+                className="min-h-11 border-[#dce2da] text-[#1c5b50] hover:bg-[#edf4ef]"
+            >
                 <Edit3 size={14} className="mr-2" />
                 Edit Details
             </Button>
-            <DialogContent>
+            <DialogContent className={profileDialog}>
                 <form onSubmit={submit}>
                     <DialogHeader>
                         <DialogTitle>Edit Plot Details</DialogTitle>

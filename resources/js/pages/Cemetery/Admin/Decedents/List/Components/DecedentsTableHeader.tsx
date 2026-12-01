@@ -65,22 +65,32 @@ export default function DecedentsTableHeader({
     };
 
     return (
-        <div className={cn('space-y-3 rounded-2xl border border-gray-200 bg-gray-50/60 p-4', className)}>
-            <form onSubmit={submitSearch} className="grid gap-2 lg:grid-cols-[minmax(240px,1fr)_140px_auto]">
-                <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, registry no., or case ref..." />
+        <div className={cn('space-y-3 rounded-xl border border-[#dce2da] bg-white p-3 sm:p-4', className)}>
+            <h2 className="text-sm font-semibold">Search cemetery records</h2>
+            <form onSubmit={submitSearch} className="grid gap-2 @lg:grid-cols-[minmax(0,1fr)_120px_auto]">
+                <Input
+                    type="search"
+                    aria-label="Search cemetery records"
+                    className="h-11 min-w-0"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Full name, registry no., or case ref."
+                />
                 <Input
                     value={deathYear}
                     onChange={(event) => setDeathYear(event.target.value.replace(/\D/g, '').slice(0, 4))}
                     inputMode="numeric"
+                    aria-label="Death year"
+                    className="h-11 min-w-0"
                     placeholder="Death year"
                 />
-                <Button type="submit" className="gap-2">
+                <Button type="submit" className="h-11 gap-2 bg-[#1c5b50] text-white hover:bg-[#16473e]">
                     <Search className="h-4 w-4" />
                     Search
                 </Button>
             </form>
 
-            <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[repeat(4,minmax(150px,1fr))_auto]">
+            <div className="grid gap-2 @md:grid-cols-2 @4xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
                 <FilterSelect
                     value={filters.registration_status}
                     placeholder="Registration"
@@ -105,7 +115,7 @@ export default function DecedentsTableHeader({
                     options={intermentStatusOptions}
                     onChange={(value) => applyPatch({ interment_status: value as DecedentIntermentStatusFilterValue | null })}
                 />
-                <Button type="button" variant="outline" onClick={onClear} disabled={!hasActiveFilters} className="gap-2">
+                <Button type="button" variant="outline" onClick={onClear} disabled={!hasActiveFilters} className="h-11 gap-2">
                     <X className="h-4 w-4" />
                     Clear
                 </Button>
@@ -124,7 +134,7 @@ interface FilterSelectProps<T extends string> {
 function FilterSelect<T extends string>({ value, placeholder, options, onChange }: FilterSelectProps<T>) {
     return (
         <Select value={value ?? 'all'} onValueChange={(nextValue) => onChange(nextValue === 'all' ? null : (nextValue as T))}>
-            <SelectTrigger className="bg-white">
+            <SelectTrigger aria-label={placeholder} className="h-11 w-full min-w-0 bg-white">
                 <SelectValue placeholder={placeholder} />
             </SelectTrigger>
             <SelectContent>

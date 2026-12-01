@@ -29,12 +29,18 @@ class CloseIntermentAction
 
             $this->assertActive($interment);
 
+            $endedAt = Carbon::parse($dto->endedDate)->startOfDay();
+
+            if ($interment->interment_date !== null && $endedAt->lt($interment->interment_date)) {
+                throw ValidationException::withMessages([
+                    'ended_date' => 'The exhumation or transfer-out date cannot be earlier than the interment date.',
+                ]);
+            }
+
             $plot = Plot::query()
                 ->where('municipal_id', $dto->municipalId)
                 ->lockForUpdate()
                 ->findOrFail($interment->plot_id);
-
-            $endedAt = Carbon::parse($dto->endedDate)->startOfDay();
 
             $interment->forceFill([
                 'ended_at' => $endedAt,

@@ -1,4 +1,3 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
     CemeteryReportFilterOptions,
     IntermentEndTypeValue,
@@ -12,17 +11,7 @@ import { PaginatedResponse } from '@/Core/Types/Utility/pagination';
 import AppLayout from '@/layouts/App/AppLayout';
 import { Head } from '@inertiajs/react';
 import { useState } from 'react';
-import {
-    exportUrl,
-    FilterPanel,
-    formatBlank,
-    ReportHeader,
-    ReportInput,
-    ReportPagination,
-    ReportSelect,
-    SummaryCards,
-    visitReport,
-} from './Components';
+import { exportUrl, FilterPanel, formatBlank, ReportHeader, ReportInput, ReportResults, ReportSelect, SummaryCards, visitReport } from './Components';
 
 interface Props {
     municipality: MunicipalityType;
@@ -42,12 +31,12 @@ export default function Interments({ municipality, rows, summary, filters, filte
     return (
         <AppLayout>
             <Head title="Interment Lifecycle Report" />
-            <div className="m-6 space-y-6">
+            <div className="cemetery-workspace space-y-4 sm:space-y-6">
                 <ReportHeader
                     title="Interment Lifecycle Report"
                     description="Review current and historical interment lifecycle events, including moves, exhumations, transfers out, and voided mistakes."
                     backHref={`/${municipality.slug}/cemetery/admin/reports`}
-                    exportHref={exportUrl(exportPath, form)}
+                    exportHref={exportUrl(exportPath, filters)}
                 />
 
                 <SummaryCards
@@ -105,48 +94,27 @@ export default function Interments({ municipality, rows, summary, filters, filte
                     <ReportInput label="Interment Date To" type="date" value={form.date_to} onChange={(date_to) => setForm({ ...form, date_to })} />
                 </FilterPanel>
 
-                <div className="rounded-lg border bg-white">
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Decedent</TableHead>
-                                <TableHead>Location</TableHead>
-                                <TableHead>Interment Date</TableHead>
-                                <TableHead>Lifecycle</TableHead>
-                                <TableHead>Ended / Voided</TableHead>
-                                <TableHead>Destination / Permit</TableHead>
-                                <TableHead>Reason</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {rows.data.map((row) => (
-                                <TableRow key={row.id}>
-                                    <TableCell className="font-medium">{row.decedent_name}</TableCell>
-                                    <TableCell className="text-sm text-slate-600">
-                                        {[row.site_name, row.section_name, row.block_name, row.plot_label].filter(Boolean).join(' / ')}
-                                    </TableCell>
-                                    <TableCell>{formatBlank(row.interment_date)}</TableCell>
-                                    <TableCell>{row.lifecycle_label}</TableCell>
-                                    <TableCell>{formatBlank(row.ended_or_voided_at)}</TableCell>
-                                    <TableCell>
-                                        {formatBlank(row.transfer_destination)}
-                                        {row.permit_reference ? ` / ${row.permit_reference}` : ''}
-                                    </TableCell>
-                                    <TableCell>{formatBlank(row.reason)}</TableCell>
-                                </TableRow>
-                            ))}
-                            {rows.data.length === 0 && (
-                                <TableRow>
-                                    <TableCell colSpan={7} className="py-10 text-center text-slate-500">
-                                        No interment lifecycle rows match the current filters.
-                                    </TableCell>
-                                </TableRow>
-                            )}
-                        </TableBody>
-                    </Table>
-                </div>
-
-                <ReportPagination rows={rows} />
+                <ReportResults
+                    rows={rows}
+                    rowKey={(row) => row.id}
+                    emptyMessage="No interment lifecycle rows match the current filters."
+                    columns={[
+                        { label: 'Decedent', render: (row) => row.decedent_name },
+                        {
+                            label: 'Location',
+                            render: (row) =>
+                                formatBlank([row.site_name, row.section_name, row.block_name, row.plot_label].filter(Boolean).join(' / ')),
+                        },
+                        { label: 'Interment Date', render: (row) => formatBlank(row.interment_date) },
+                        { label: 'Lifecycle', render: (row) => row.lifecycle_label },
+                        { label: 'Ended / Voided', render: (row) => formatBlank(row.ended_or_voided_at) },
+                        {
+                            label: 'Destination / Permit',
+                            render: (row) => formatBlank([row.transfer_destination, row.permit_reference].filter(Boolean).join(' / ')),
+                        },
+                        { label: 'Reason', render: (row) => formatBlank(row.reason) },
+                    ]}
+                />
             </div>
         </AppLayout>
     );

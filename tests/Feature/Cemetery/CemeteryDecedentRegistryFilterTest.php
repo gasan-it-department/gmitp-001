@@ -1,6 +1,11 @@
 <?php
 
 use App\Core\Municipality\Models\Municipality;
+use App\Core\Users\Models\Permission;
+use App\Core\Users\Models\User;
+use App\Http\Middleware\Admin\AdminGuardMiddleware;
+use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\Municipality\SetMunicipalityContext;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -103,6 +108,133 @@ it('searches Decedent records case-insensitively and stays tenant scoped', funct
             ->has('decedents.data', 1)
             ->where('decedents.data.0.id', $match)
             ->where('decedents.data.0.full_name', 'SANTOS, JUAN'));
+});
+
+it('searches full Decedent names across fields without mixing records or reference numbers', function () {
+    $name = [
+        'first_name' => 'JUAN MIGUEL',
+        'middle_name' => 'DE LEON',
+        'last_name' => 'DELA CRUZ',
+        'suffix' => 'JR',
+    ];
+    $match = registryFilterDecedent($this->gasan->id, $name);
+    registryFilterDecedent($this->boac->id, $name);
+    registryFilterDecedent($this->gasan->id, [
+        'first_name' => 'JUAN MIGUEL',
+        'last_name' => 'SANTOS',
+        'registry_number' => 'REG-DELA CRUZ',
+    ]);
+    registryFilterDecedent($this->gasan->id, [
+        'first_name' => 'PEDRO',
+        'last_name' => 'DELA CRUZ',
+    ]);
+    $memorial = registryFilterDecedent($this->gasan->id, [
+        'first_name' => null,
+        'last_name' => null,
+        'has_legal_name' => false,
+        'memorial_name' => 'BABY ROSA',
+        'death_certificate_no' => 'DC 2024-018',
+    ]);
+
+    $search = fn (string $terms) => $this->get(route('cemetery.admin.decedents.list.page', [
+        'municipality' => $this->gasan->slug,
+        'search' => $terms,
+    ]))->assertOk();
+
+    foreach (['Juan Miguel Dela Cruz', 'dela cruz,  juan miguel de leon jr', 'miguel cruz jr'] as $terms) {
+        $search($terms)->assertInertia(fn (Assert $page) => $page
+            ->has('decedents.data', 1)
+            ->where('decedents.data.0.id', $match));
+    }
+
+    foreach (['baby rosa', 'dc 2024-018'] as $terms) {
+        $search($terms)->assertInertia(fn (Assert $page) => $page
+            ->has('decedents.data', 1)
+            ->where('decedents.data.0.id', $memorial));
+    }
+
+    $search('juan no-match')->assertInertia(fn (Assert $page) => $page->has('decedents.data', 0));
+    $search('%')->assertInertia(fn (Assert $page) => $page->has('decedents.data', 0));
+});
+
+it('checks decedent identity before registration and returns only current tenant burial details', function () {
+    $this->withMiddleware();
+    $this->withoutMiddleware([SetMunicipalityContext::class, AdminGuardMiddleware::class, HandleInertiaRequests::class]);
+    $permissions = require database_path('migrations/2025_12_16_160234_create_permission_tables.php');
+    $permissions->up();
+
+    try {
+        $endpoint = route('decedents.registration-check');
+        $identity = ['name_kind' => 'legal_name', 'first_name' => 'juan miguel', 'last_name' => 'dela cruz'];
+        $this->postJson($endpoint, $identity)->assertUnauthorized();
+
+        $userId = (string) Str::ulid();
+        DB::table('users')->insert(['id' => $userId, 'full_name' => 'Registry Staff']);
+        $staff = User::query()->findOrFail($userId);
+        $staff->municipal_id = $this->gasan->id;
+        $staff->givePermissionTo(Permission::findOrCreate('cemetery.access', 'web'));
+        $this->actingAs($staff);
+        $this->postJson($endpoint, $identity)->assertForbidden();
+        $staff->givePermissionTo(Permission::findOrCreate('cemetery.decedents.manage', 'web'));
+
+        $tenant = $this->gasan->id;
+        $name = ['first_name' => 'JUAN MIGUEL', 'middle_name' => 'REYES', 'last_name' => 'DELA  CRUZ', 'suffix' => 'JR'];
+        $strong = registryFilterDecedent($tenant, $name + ['date_of_birth' => '1951-09-01', 'notes' => 'Private note']);
+        $sameName = registryFilterDecedent($tenant, [
+            'first_name' => 'Juan  Miguel',
+            'last_name' => 'Dela Cruz',
+            'date_of_birth' => null,
+            'date_of_death' => null,
+        ]);
+        registryFilterDecedent($this->boac->id, $name + ['date_of_birth' => '1951-09-01']);
+        registryFilterDecedent($tenant, ['first_name' => 'JUAN', 'last_name' => 'DELA CRUZ']);
+        registryFilterDecedent($tenant, $name + ['deleted_at' => now()]);
+        $memorial = registryFilterDecedent($tenant, [
+            'first_name' => null, 'last_name' => null, 'has_legal_name' => false, 'memorial_name' => 'BABY ROSA',
+        ]);
+
+        $site = registryFilterSite($tenant);
+        $block = registryFilterBlock($tenant, registryFilterSection($tenant, $site));
+        $plot = registryFilterPlot($tenant, $site, $block);
+        registryFilterInterment($tenant, $strong, $plot);
+        registryFilterInterment($tenant, $sameName, $plot, ['ended_at' => now(), 'end_type' => 'exhumed']);
+
+        $this->postJson($endpoint, $identity)
+            ->assertOk()
+            ->assertJsonCount(2, 'candidates')
+            ->assertJsonFragment(['id' => $strong, 'same_birth_date' => false, 'same_death_date' => false]);
+
+        $this->postJson($endpoint, $identity + ['date_of_birth' => '1951-09-01', 'date_of_death' => '2024-03-08'])
+            ->assertOk()
+            ->assertJsonPath('candidates.0.id', $strong)
+            ->assertJsonPath('candidates.0.same_birth_date', true)
+            ->assertJsonPath('candidates.0.same_death_date', true)
+            ->assertJsonPath('candidates.0.registration_status', 'Verified')
+            ->assertJsonPath('candidates.0.current_burial', ['site' => 'GASAN CENTRAL', 'section' => 'NEW ANNEX', 'block' => 'GENERAL', 'plot' => 'LOT 1'])
+            ->assertJsonMissingPath('candidates.0.notes')
+            ->assertJsonPath('candidates.1.id', $sameName)
+            ->assertJsonPath('candidates.1.date_of_death', null)
+            ->assertJsonPath('candidates.1.current_burial', null)
+            ->assertJsonPath('more', false);
+
+        $this->postJson($endpoint, ['name_kind' => 'memorial_name', 'memorial_name' => 'Baby Rosa'])
+            ->assertOk()->assertJsonCount(1, 'candidates')->assertJsonPath('candidates.0.id', $memorial);
+        $this->postJson($endpoint, array_replace($identity, ['last_name' => 'No match']))->assertExactJson(['candidates' => [], 'more' => false]);
+        $this->postJson($endpoint, array_replace($identity, ['first_name' => '']))->assertUnprocessable()->assertJsonValidationErrors('first_name');
+        $this->postJson($endpoint, $identity + ['date_of_birth' => '1951-09-01', 'date_of_death' => '1950-09-01'])
+            ->assertUnprocessable()->assertJsonValidationErrors('date_of_death');
+
+        for ($i = 0; $i < 10; $i++) {
+            registryFilterDecedent($tenant, $name + ['date_of_birth' => null]);
+        }
+        $this->postJson($endpoint, $identity + ['date_of_birth' => '1951-09-01'])
+            ->assertOk()->assertJsonCount(10, 'candidates')->assertJsonPath('candidates.0.id', $strong)->assertJsonPath('more', true);
+
+        app()->instance('municipal_id', $this->boac->id);
+        $this->postJson($endpoint, $identity)->assertForbidden();
+    } finally {
+        $permissions->down();
+    }
 });
 
 it('filters by statuses death year and unidentified case reference', function () {

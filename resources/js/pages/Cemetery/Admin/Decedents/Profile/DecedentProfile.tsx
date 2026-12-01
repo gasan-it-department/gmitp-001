@@ -6,12 +6,14 @@ import { DecedentDocumentTypeValue, DecedentProfile as DecedentProfileType, Sele
 import { Municipality } from '@/Core/Types/Municipality/MunicipalityTypes';
 import AppLayout from '@/layouts/App/AppLayout';
 import cemetery from '@/routes/cemetery';
-import { Link, router, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { AlertTriangle, ArrowLeft, ArrowRightLeft, Check, FileText, History, Loader2, MapPin, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import { FormEvent, ReactNode, useState } from 'react';
 import { CloseIntermentDialog } from '../../Interments/Components/CloseIntermentDialog';
 import { ReverseMoveDialog } from '../../Interments/Components/ReverseMoveDialog';
+import { ViewClosureAuthorization } from '../../Interments/Components/ViewClosureAuthorization';
 import { VoidIntermentDialog } from '../../Interments/Components/VoidIntermentDialog';
+import { DecedentWorkspaceHeading } from '../Components/DecedentWorkspaceHeading';
 
 interface Props {
     decedent: { data: DecedentProfileType };
@@ -40,60 +42,79 @@ export default function DecedentProfile({ decedent, document_type_options, abili
 
     return (
         <AppLayout>
-            <div className="mx-auto max-w-7xl space-y-6 p-6">
+            <Head title="Decedent Profile" />
+            <div className="decedent-workspace space-y-4 sm:space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <Link
                         href={cemetery.admin.decedents.list.page.url(currentMunicipality.slug)}
-                        className="inline-flex items-center gap-2 text-sm text-slate-600"
+                        className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[#1c5b50] hover:underline"
                     >
                         <ArrowLeft size={16} />
                         Back to registry
                     </Link>
-                    <div className="flex gap-2">
+                    <div className="decedent-profile-actions flex w-full flex-wrap gap-2 @md:w-auto">
+                        {record.interment?.plot?.cemetery_site && (
+                            <Button asChild variant="outline" className="text-[#1c5b50]">
+                                <Link
+                                    href={`/${currentMunicipality.slug}/cemetery/admin/sites/${record.interment.plot.cemetery_site.id}/map?plot=${record.interment.plot.id}`}
+                                >
+                                    <MapPin aria-hidden="true" /> View on Map
+                                </Link>
+                            </Button>
+                        )}
                         {abilities.manage && ['draft', 'pending_review'].includes(record.registration_status) && (
                             <DeleteUnverifiedDialog record={record} municipality={currentMunicipality} displayName={displayName} />
                         )}
                         {abilities.manage && ['draft', 'pending_review'].includes(record.registration_status) && (
-                            <Link href={cemetery.admin.decedents.edit.page.url([currentMunicipality.slug, record.id])}>
-                                <Button variant="outline">{record.registration_status === 'draft' ? 'Edit Draft' : 'Edit Submitted Record'}</Button>
-                            </Link>
+                            <Button asChild variant="outline">
+                                <Link href={cemetery.admin.decedents.edit.page.url([currentMunicipality.slug, record.id])}>
+                                    {record.registration_status === 'draft' ? 'Edit Draft' : 'Edit Submitted Record'}
+                                </Link>
+                            </Button>
                         )}
                         {abilities.correct && record.registration_status === 'verified' && (
-                            <Link href={cemetery.admin.decedents.correct.page.url([currentMunicipality.slug, record.id])}>
-                                <Button variant="outline">Correct Record</Button>
-                            </Link>
+                            <Button asChild variant="outline">
+                                <Link href={cemetery.admin.decedents.correct.page.url([currentMunicipality.slug, record.id])}>Correct Record</Link>
+                            </Button>
                         )}
                         {abilities.verify && record.registration_status === 'pending_review' && (
-                            <Button onClick={verify}>
+                            <Button onClick={verify} className="bg-[#1c5b50] text-white hover:bg-[#16473e]">
                                 <ShieldCheck size={16} className="mr-2" />
                                 Verify Registration
                             </Button>
                         )}
                         {!record.interment && record.interment_readiness.interment_eligible && (
-                            <Link href={cemetery.admin.interments.assign.page.url([currentMunicipality.slug, record.id])}>
-                                <Button className="bg-emerald-600 hover:bg-emerald-700">
+                            <Button asChild className="bg-[#1c5b50] text-white hover:bg-[#16473e]">
+                                <Link href={cemetery.admin.interments.assign.page.url([currentMunicipality.slug, record.id])}>
                                     <MapPin size={16} className="mr-2" />
                                     Assign to Plot
-                                </Button>
-                            </Link>
+                                </Link>
+                            </Button>
                         )}
                     </div>
                 </div>
 
-                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                    <div className="flex flex-col gap-6 bg-slate-900 p-7 text-white md:flex-row md:items-center">
-                        <div className="flex flex-col items-start gap-3">
+                <section className="overflow-hidden rounded-xl border border-[#dce2da] bg-white">
+                    <div className="flex flex-col gap-4 bg-[#edf4ef] p-4 sm:p-6 @md:flex-row @md:items-center">
+                        <div className="flex shrink-0 flex-col items-start gap-2">
                             {record.avatar_url ? (
-                                <img src={record.avatar_url} alt={displayName} className="h-28 w-28 rounded-xl object-cover" />
+                                <img src={record.avatar_url} alt={displayName} className="size-20 rounded-xl object-cover sm:size-24" />
                             ) : (
-                                <div className="flex h-28 w-28 items-center justify-center rounded-xl bg-slate-800 text-3xl font-bold">
+                                <div
+                                    className="flex size-20 items-center justify-center rounded-xl bg-[#dceae1] text-3xl font-bold sm:size-24"
+                                    aria-hidden="true"
+                                >
                                     {displayName.slice(0, 1)}
                                 </div>
                             )}
                             {abilities.manage && <AvatarUploadDialog record={record} municipality={currentMunicipality} />}
                         </div>
-                        <div className="flex-1">
-                            <div className="mb-2 flex flex-wrap gap-2">
+                        <div className="min-w-0 flex-1 wrap-anywhere">
+                            <DecedentWorkspaceHeading
+                                title={displayName}
+                                description={`Registry: ${record.registry_number ?? 'Not recorded'} | Record version ${record.version}`}
+                            />
+                            <div className="mt-3 flex flex-wrap gap-2">
                                 <Badge text={record.vital_record_label} />
                                 <Badge text={record.identity_status} />
                                 {record.life_stage && <Badge text={record.life_stage} />}
@@ -103,13 +124,9 @@ export default function DecedentProfile({ decedent, document_type_options, abili
                                     {record.registration_status_label}
                                 </span>
                             </div>
-                            <h1 className="text-3xl font-bold">{displayName}</h1>
-                            <p className="mt-2 text-sm text-slate-400">
-                                Registry: {record.registry_number ?? 'Not recorded'} | Record version {record.version}
-                            </p>
                         </div>
                     </div>
-                    <div className="grid gap-px bg-slate-100 sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-px border-t border-[#dce2da] bg-[#e5ebe5] @2xl:grid-cols-4">
                         <Stat label="Date of Death" value={record.date_of_death} />
                         <Stat label="Registration Date" value={record.date_of_registration} />
                         <Stat label="Verified By" value={record.verified_by} />
@@ -118,11 +135,11 @@ export default function DecedentProfile({ decedent, document_type_options, abili
                 </section>
 
                 <ReadinessCard record={record} />
-                <BurialLocationCard record={record} abilities={abilities} municipality={currentMunicipality} />
-                <CemeteryHistoryCard record={record} />
+                <BurialLocationCard record={record} displayName={displayName} abilities={abilities} municipality={currentMunicipality} />
+                <CemeteryHistoryCard record={record} municipality={currentMunicipality.slug} canViewDocuments={abilities.view_documents} />
 
-                <div className="grid gap-6 lg:grid-cols-3">
-                    <div className="space-y-6 lg:col-span-2">
+                <div className="grid gap-4 sm:gap-6 @4xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                    <div className="min-w-0 space-y-4 sm:space-y-6">
                         <DetailsCard record={record} />
                         {record.unidentified_details && <UnidentifiedCard record={record} />}
                         <DocumentsCard record={record} options={document_type_options} abilities={abilities} municipality={currentMunicipality} />
@@ -201,7 +218,15 @@ function AvatarUploadDialog({ record, municipality }: { record: DecedentProfileT
     );
 }
 
-function CemeteryHistoryCard({ record }: { record: DecedentProfileType }) {
+function CemeteryHistoryCard({
+    record,
+    municipality,
+    canViewDocuments,
+}: {
+    record: DecedentProfileType;
+    municipality: string;
+    canViewDocuments: boolean;
+}) {
     const statusClasses: Record<DecedentProfileType['interment_history'][number]['lifecycle_status'], string> = {
         active: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
         ended: 'bg-amber-50 text-amber-700 ring-amber-200',
@@ -244,13 +269,13 @@ function CemeteryHistoryCard({ record }: { record: DecedentProfileType }) {
                         const reason = interment.void_reason ?? interment.end_reason;
 
                         return (
-                            <div key={interment.id} className="relative pl-14">
+                            <div key={interment.id} className="relative @md:pl-14">
                                 <div
-                                    className={`absolute top-1.5 left-0 flex h-10 w-10 items-center justify-center rounded-full ring-8 ring-white ${iconBg[interment.lifecycle_status]}`}
+                                    className={`absolute top-1.5 left-0 hidden h-10 w-10 items-center justify-center rounded-full ring-8 ring-white @md:flex ${iconBg[interment.lifecycle_status]}`}
                                 >
                                     {statusIcons[interment.lifecycle_status]}
                                 </div>
-                                <div className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all hover:border-slate-200 hover:shadow-md">
+                                <div className="rounded-xl border border-[#dce2da] bg-white p-3 sm:p-5">
                                     <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                                         <div>
                                             <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -286,7 +311,17 @@ function CemeteryHistoryCard({ record }: { record: DecedentProfileType }) {
                                             <div>
                                                 <p className="mb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">Interment Date</p>
                                                 <p className="text-sm font-medium text-slate-800">
-                                                    {formatProfileDate(interment.interment_date) || '-'}
+                                                    {formatProfileDate(interment.interment_date) || 'Date unknown'}
+                                                    {interment.historical_source && (
+                                                        <div>
+                                                            <small className="block">Historical source: {interment.historical_source}</small>
+                                                            {Object.entries(interment.historical_requester ?? {}).map(([key, value]) => (
+                                                                <small key={key} className="block">
+                                                                    Recorded requester {key}: {value}
+                                                                </small>
+                                                            ))}
+                                                        </div>
+                                                    )}
                                                 </p>
                                             </div>
                                             {endedOrVoidedAt && (
@@ -363,6 +398,12 @@ function CemeteryHistoryCard({ record }: { record: DecedentProfileType }) {
                                             </div>
                                         </div>
                                     )}
+                                    {canViewDocuments &&
+                                        (interment.lifecycle_status === 'exhumed' || interment.lifecycle_status === 'transferred_out') && (
+                                            <div className="mt-4">
+                                                <ViewClosureAuthorization municipality={municipality} intermentId={interment.id} />
+                                            </div>
+                                        )}
                                 </div>
                             </div>
                         );
@@ -375,10 +416,12 @@ function CemeteryHistoryCard({ record }: { record: DecedentProfileType }) {
 
 function BurialLocationCard({
     record,
+    displayName,
     abilities,
     municipality,
 }: {
     record: DecedentProfileType;
+    displayName: string;
     abilities: Props['abilities'];
     municipality: Municipality;
 }) {
@@ -394,8 +437,8 @@ function BurialLocationCard({
 
     return (
         <Card title="Burial Location" icon={<MapPin size={17} />}>
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div>
+            <div className="flex flex-col gap-4 @5xl:flex-row @5xl:items-start @5xl:justify-between">
+                <div className="min-w-0">
                     <p className="text-xs font-bold tracking-wider text-slate-400 uppercase">Full Location</p>
                     <p className="mt-1 text-base font-semibold text-slate-900">{hierarchy || 'Location hierarchy not recorded'}</p>
                     <Link
@@ -405,24 +448,26 @@ function BurialLocationCard({
                         {plot.slot_label}
                     </Link>
                 </div>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                    <Link href={plot.profile_url}>
-                        <Button variant="outline" className="w-full lg:w-auto">
-                            View Plot Profile
-                        </Button>
-                    </Link>
+                <div className="decedent-profile-actions flex flex-wrap gap-2">
+                    <Button asChild variant="outline">
+                        <Link href={plot.profile_url}>View Plot Profile</Link>
+                    </Button>
                     {abilities.manage && (
-                        <Link href={interment.move_url}>
-                            <Button variant="outline" className="w-full lg:w-auto">
+                        <Button asChild variant="outline">
+                            <Link href={interment.move_url}>
                                 <ArrowRightLeft size={16} className="mr-2" />
                                 Move Plot
-                            </Button>
-                        </Link>
+                            </Link>
+                        </Button>
                     )}
                     {abilities.manage && (
                         <CloseIntermentDialog
+                            key={interment.id}
                             closeUrl={interment.close_url}
                             municipalitySlug={municipality.slug}
+                            decedentName={displayName}
+                            plotLabel={[hierarchy, plot.slot_label].filter(Boolean).join(' / ')}
+                            intermentDate={interment.interment_date}
                             activeLease={plot.active_lease}
                             size="default"
                             className="w-full lg:w-auto"
@@ -448,7 +493,11 @@ function BurialLocationCard({
                 <Detail label="Section" value={plot.section?.name} />
                 <Detail label="Block" value={plot.block?.name} />
                 <Detail label="Plot" value={plot.slot_label} />
-                <Detail label="Interment Date" value={interment.interment_date} />
+                <Detail label="Interment Date" value={interment.interment_date ?? 'Unknown'} />
+                {interment.historical_source && <Detail label="Historical source" value={interment.historical_source} />}
+                {Object.entries(interment.historical_requester ?? {}).map(([key, value]) => (
+                    <Detail key={key} label={`Recorded requester ${key}`} value={value} />
+                ))}
                 <Detail label="Interment Type" value={intermentType} />
                 <Detail label="Plot Type" value={plot.type?.replace('_', ' ').toUpperCase()} />
                 <Detail label="Plot Status" value={plot.status?.replace('_', ' ').toUpperCase()} />
@@ -561,7 +610,7 @@ function ReadinessCard({ record }: { record: DecedentProfileType }) {
 
     return (
         <section className={`rounded-xl border p-5 ${cardTone}`}>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 className="font-semibold text-slate-900">Interment Readiness</h2>
                     <p className="text-sm text-slate-600">{statusHelp}</p>
@@ -673,15 +722,20 @@ function DocumentsCard({
                         </div>
                         <div className="flex gap-2">
                             {abilities.view_documents && (
-                                <a href={document.download_url}>
-                                    <Button variant="outline" size="sm">
+                                <Button variant="outline" size="sm" asChild>
+                                    <a href={document.download_url}>
                                         <FileText size={14} className="mr-1" />
                                         View
-                                    </Button>
-                                </a>
+                                    </a>
+                                </Button>
                             )}
                             {abilities.manage && (
-                                <Button size="sm" variant="destructive" onClick={() => remove(document.id)}>
+                                <Button
+                                    size="sm"
+                                    variant="destructive"
+                                    aria-label={`Remove ${document.type_label}`}
+                                    onClick={() => remove(document.id)}
+                                >
                                     <Trash2 size={14} />
                                 </Button>
                             )}
@@ -690,12 +744,13 @@ function DocumentsCard({
                 ))}
             </div>
             {abilities.manage && (
-                <form onSubmit={submit} className="mt-5 grid gap-3 rounded-lg bg-slate-50 p-4 sm:grid-cols-3">
+                <form onSubmit={submit} className="mt-5 grid gap-3 rounded-lg bg-[#f5f6f1] p-3 @3xl:grid-cols-2">
                     <select
                         required
                         value={form.data.type}
                         onChange={(event) => form.setData('type', event.target.value as DecedentDocumentTypeValue)}
-                        className="rounded border px-3 py-2 text-sm"
+                        aria-label="Document type"
+                        className="min-h-11 w-full min-w-0 rounded border bg-white px-3 py-2 text-sm"
                     >
                         <option value="">Document type</option>
                         {options.map((option) => (
@@ -708,16 +763,18 @@ function DocumentsCard({
                         placeholder="Document number"
                         value={form.data.document_number}
                         onChange={(event) => form.setData('document_number', event.target.value)}
-                        className="rounded border px-3 py-2 text-sm"
+                        aria-label="Document number"
+                        className="min-h-11 w-full min-w-0 rounded border bg-white px-3 py-2 text-sm"
                     />
                     <input
                         required
                         type="file"
                         accept="image/*,application/pdf"
                         onChange={(event) => form.setData('file', event.target.files?.[0] ?? null)}
-                        className="text-sm"
+                        aria-label="Document file"
+                        className="w-full min-w-0 text-sm"
                     />
-                    <Button type="submit">
+                    <Button type="submit" size="lg" className="bg-[#1c5b50] text-white hover:bg-[#16473e]">
                         <Upload size={14} className="mr-2" />
                         Upload
                     </Button>
@@ -732,13 +789,15 @@ function AuditCard({ record, abilities }: { record: DecedentProfileType; abiliti
         <Card title="Audit Timeline">
             <div className="space-y-4">
                 {record.audit_timeline.map((activity) => (
-                    <div key={activity.id} className="border-l-2 border-slate-200 pl-3">
+                    <div key={activity.id} className="min-w-0 border-l-2 border-slate-200 pl-3">
                         <p className="text-sm font-semibold text-slate-800">{activity.description}</p>
                         <p className="text-xs text-slate-500">
                             {activity.causer ?? 'System'} | {new Date(activity.created_at).toLocaleString()}
                         </p>
                         {Object.keys(activity.changes ?? {}).length > 0 && (
-                            <pre className="mt-1 overflow-auto text-[10px] text-slate-500">{JSON.stringify(activity.changes, null, 2)}</pre>
+                            <pre className="mt-1 text-xs wrap-anywhere whitespace-pre-wrap text-slate-600">
+                                {JSON.stringify(activity.changes, null, 2)}
+                            </pre>
                         )}
                         {abilities.view_documents && activity.evidence_url && (
                             <a href={activity.evidence_url} className="mt-2 inline-block text-xs font-medium text-indigo-700">
@@ -754,9 +813,11 @@ function AuditCard({ record, abilities }: { record: DecedentProfileType; abiliti
 
 function Card({ title, children, icon = <History size={17} /> }: { title: string; children: ReactNode; icon?: ReactNode }) {
     return (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="mb-4 flex items-center gap-2 font-semibold text-slate-900">
-                {icon}
+        <section className="min-w-0 rounded-xl border border-[#dce2da] bg-white p-4 wrap-anywhere sm:p-5">
+            <h2 className="mb-4 flex items-center gap-2 font-semibold">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#e8f1ec] text-[#1c5b50]" aria-hidden="true">
+                    {icon}
+                </span>
                 {title}
             </h2>
             {children}
@@ -775,7 +836,7 @@ function Detail({ label, value }: { label: string; value?: string | null }) {
 
 function Stat({ label, value }: { label: string; value?: string | null }) {
     return (
-        <div className="bg-white p-4">
+        <div className="min-w-0 bg-white p-3 wrap-anywhere sm:p-4">
             <p className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">{label}</p>
             <p className="mt-1 text-sm font-semibold text-slate-800">{value || '-'}</p>
         </div>
@@ -795,5 +856,5 @@ function formatProfileDate(value?: string | null) {
 }
 
 function Badge({ text }: { text: string }) {
-    return <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-white capitalize">{text.replace('_', ' ')}</span>;
+    return <span className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-[#1c5b50] capitalize">{text.replace('_', ' ')}</span>;
 }

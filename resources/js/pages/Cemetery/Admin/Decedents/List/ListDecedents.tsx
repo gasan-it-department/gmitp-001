@@ -14,6 +14,7 @@ import AppLayout from '@/layouts/App/AppLayout';
 import cemetery from '@/routes/cemetery';
 import { Head, Link, usePage } from '@inertiajs/react';
 import { Plus } from 'lucide-react';
+import { DecedentWorkspaceHeading } from '../Components/DecedentWorkspaceHeading';
 import { DecedentsTable } from './Components/DecedentsTable';
 
 interface Props {
@@ -40,29 +41,24 @@ export default function ListDecedents({
         <AppLayout>
             <Head title="Decedents Registry" />
 
-            <div className="m-6 space-y-6">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                        <h1 className="text-2xl font-bold tracking-tight">Decedents Registry</h1>
-                        <p className="text-sm text-muted-foreground">Manage and track decedent records and interments.</p>
-                    </div>
-
-                    <Link href={cemetery.admin.decedents.create.page.url({ municipality: currentMunicipality.slug })}>
-                        <Button>
-                            <Plus className="mr-2 h-4 w-4" /> New Decedent
-                        </Button>
-                    </Link>
-                </div>
+            <div className="decedent-workspace space-y-4 sm:space-y-6">
+                <DecedentWorkspaceHeading title="Decedents Registry" description="Manage and track decedent records and interments.">
+                    <Button asChild size="lg" className="w-full bg-[#1c5b50] text-white hover:bg-[#16473e] sm:w-auto">
+                        <Link href={cemetery.admin.decedents.create.page.url({ municipality: currentMunicipality.slug })}>
+                            <Plus aria-hidden="true" /> New Decedent
+                        </Link>
+                    </Button>
+                </DecedentWorkspaceHeading>
 
                 {/* Stat strip */}
-                <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <StatCard label="Total Records" value={decedents.meta.total ?? rows.length} tone="indigo" />
+                <section aria-label="Registry summary" className="grid grid-cols-2 gap-2 sm:gap-3 @lg:grid-cols-3">
+                    <StatCard label="Total Records" value={decedents.meta.total ?? rows.length} tone="teal" />
                     <StatCard
-                        label="Awaiting Plot Assignment"
+                        label="Awaiting Plot (This Page)"
                         value={rows.filter((r) => r.interment_status === 'unassigned' || r.interment_status === 'pending').length}
                         tone="amber"
                     />
-                    <StatCard label="Interred" value={rows.filter((r) => r.interment_status === 'interred').length} tone="emerald" />
+                    <StatCard label="Interred (This Page)" value={rows.filter((r) => r.interment_status === 'interred').length} tone="emerald" />
                 </section>
 
                 <DecedentsTable
@@ -81,18 +77,18 @@ export default function ListDecedents({
 interface StatCardProps {
     label: string;
     value: number | string;
-    tone: 'indigo' | 'amber' | 'emerald';
+    tone: 'teal' | 'amber' | 'emerald';
 }
 
 const toneClasses: Record<StatCardProps['tone'], string> = {
-    indigo: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
-    amber: 'bg-amber-50 text-amber-700 ring-amber-200',
-    emerald: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+    teal: 'text-[#1c5b50]',
+    amber: 'text-amber-800',
+    emerald: 'text-emerald-700',
 };
 
 function StatCard({ label, value, tone }: StatCardProps) {
     return (
-        <div className={`rounded-lg p-4 ring-1 ring-inset ${toneClasses[tone]}`}>
+        <div className={`min-w-0 rounded-xl border border-[#dce2da] bg-white p-3 sm:p-4 ${toneClasses[tone]}`}>
             <p className="text-xs font-medium tracking-wide uppercase">{label}</p>
             <p className="mt-1 text-2xl font-semibold">{value}</p>
         </div>

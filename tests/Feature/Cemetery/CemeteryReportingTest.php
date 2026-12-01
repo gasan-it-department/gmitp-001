@@ -211,7 +211,7 @@ it('reports assignable plots separately from apartment containers', function () 
     $containers = $action->rowsForExport($this->gasan, PlotInventoryReportFiltersDto::fromArray(['scope' => 'containers']));
 
     expect($assignable)->toHaveCount(2)
-        ->and(collect($assignable)->pluck('plot_label')->all())->toContain('LOT 1', 'APARTMENT A-F1-R1-N01')
+        ->and(collect($assignable)->pluck('plot_label')->all())->toContain('LOT 1', 'APARTMENT A · A-01')
         ->and($containers)->toHaveCount(1)
         ->and($containers[0]['plot_label'])->toBe('APARTMENT A');
 });

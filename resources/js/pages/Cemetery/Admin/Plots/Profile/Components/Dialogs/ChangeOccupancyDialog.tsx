@@ -4,11 +4,18 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { CemeterySiteListItem, ChangePlotOccupancyForm, PlotOccupancyModeValue, PlotProfile as PlotProfileType, SelectOption } from '@/Core/Types/Cemetery/cemetery';
+import {
+    CemeterySiteListItem,
+    ChangePlotOccupancyForm,
+    PlotOccupancyModeValue,
+    PlotProfile as PlotProfileType,
+    SelectOption,
+} from '@/Core/Types/Cemetery/cemetery';
 import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { useForm } from '@inertiajs/react';
 import { Loader2, Users } from 'lucide-react';
 import { FormEvent, useState } from 'react';
+import { profileDialog } from '../Helpers';
 
 export function ChangeOccupancyDialog({
     municipality,
@@ -62,7 +69,7 @@ export function ChangeOccupancyDialog({
                     Change Occupancy
                 </Button>
             )}
-            <DialogContent>
+            <DialogContent className={profileDialog}>
                 <form onSubmit={submit}>
                     <DialogHeader>
                         <DialogTitle>Change Occupancy</DialogTitle>

@@ -7,8 +7,9 @@ import { CemeterySiteListItem, UpdateCemeterySiteForm } from '@/Core/Types/Cemet
 import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import cemetery from '@/routes/cemetery';
 import { Link, useForm } from '@inertiajs/react';
-import { Building2, MapPin, Pencil, Plus } from 'lucide-react';
+import { MapPinned, Pencil, Plus } from 'lucide-react';
 import { FormEvent, ReactNode, useState } from 'react';
+import { CemeteryWorkspaceHeading } from '../../../Components/CemeteryWorkspaceHeading';
 
 interface Props {
     site: CemeterySiteListItem;
@@ -26,51 +27,35 @@ export function SiteHeader({ site, municipality }: Props) {
 
     return (
         <>
-            <header className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div className="h-1.5 bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600" />
-
-                <div className="p-6">
-                    <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="flex items-start gap-4">
-                            <span className="rounded-xl bg-emerald-50 p-3 text-emerald-700">
-                                <Building2 size={24} />
-                            </span>
-                            <div>
-                                <div className="flex flex-wrap items-center gap-3">
-                                    <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{site.name}</h1>
-                                    <span
-                                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${STATUS_CLASSES[site.status]}`}
-                                    >
-                                        {site.status_label}
-                                    </span>
-                                </div>
-                                <p className="mt-2 flex items-center gap-2 text-sm text-slate-500">
-                                    <MapPin className="h-4 w-4" />
-                                    {formatAddress(site)}
-                                </p>
-                                {site.notes && <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">{site.notes}</p>}
-                            </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2">
-                            <EditSiteDialog site={site} municipality={municipality} />
-                            {active && (
-                                <Button asChild className="bg-emerald-700 hover:bg-emerald-800">
-                                    <Link
-                                        href={cemetery.admin.sites.plots.create.page.url({
-                                            municipality: municipality.slug,
-                                            cemetery_site_id: site.id,
-                                        })}
-                                    >
-                                        <Plus className="mr-2 h-4 w-4" />
-                                        Register Plot
-                                    </Link>
-                                </Button>
-                            )}
-                        </div>
-                    </div>
+            <section className="space-y-3 rounded-xl border border-[#dce2da] bg-[#edf4ef] p-4 sm:p-6">
+                <CemeteryWorkspaceHeading area="Site workspace" title={site.name} description={formatAddress(site)}>
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${STATUS_CLASSES[site.status]}`}>
+                        {site.status_label}
+                    </span>
+                </CemeteryWorkspaceHeading>
+                {site.notes && <p className="max-w-3xl text-sm leading-6 wrap-anywhere text-[#52665c]">{site.notes}</p>}
+                <div className="grid gap-2 @md:flex @md:flex-wrap">
+                    <Button asChild size="lg" className="bg-[#1c5b50] text-white hover:bg-[#16473e]">
+                        <Link href={`/${municipality.slug}/cemetery/admin/sites/${site.id}/map`}>
+                            <MapPinned aria-hidden="true" /> Open Map
+                        </Link>
+                    </Button>
+                    <EditSiteDialog site={site} municipality={municipality} />
+                    {active && (
+                        <Button asChild size="lg" variant="outline" className="bg-white text-[#1c5b50]">
+                            <Link
+                                href={cemetery.admin.sites.plots.create.page.url({
+                                    municipality: municipality.slug,
+                                    cemetery_site_id: site.id,
+                                })}
+                            >
+                                <Plus className="mr-2 h-4 w-4" />
+                                Register Plot
+                            </Link>
+                        </Button>
+                    )}
                 </div>
-            </header>
+            </section>
 
             {!active && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -122,12 +107,12 @@ function EditSiteDialog({ site, municipality }: { site: CemeterySiteListItem; mu
     return (
         <Dialog open={open} onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : close())}>
             <DialogTrigger asChild>
-                <Button type="button" variant="outline" onClick={openDialog}>
+                <Button type="button" size="lg" variant="outline" onClick={openDialog}>
                     <Pencil className="mr-2 h-4 w-4" />
                     Edit Site
                 </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-2xl">
+            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
                 <DialogHeader>
                     <DialogTitle>Edit Cemetery Site</DialogTitle>
                     <DialogDescription>Update the site name, address, and notes. Site status changes are handled separately.</DialogDescription>

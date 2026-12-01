@@ -56,7 +56,7 @@ class ListDecedentsAction
                     ->whereNotNull('ended_at')
                     ->whereNull('voided_at'));
             })
-            ->when($filters->search, fn (Builder $query, string $search) => $this->applySearch($query, $search))
+            ->when($filters->search !== null, fn (Builder $query) => $this->applySearch($query, $filters->search))
             ->orderByDesc('date_of_registration')
             ->paginate($filters->perPage)
             ->withQueryString();
@@ -64,24 +64,33 @@ class ListDecedentsAction
 
     private function applySearch(Builder $query, string $search): void
     {
-        $term = '%'.mb_strtolower(trim($search)).'%';
-        $columns = [
-            'first_name',
-            'middle_name',
-            'last_name',
-            'suffix',
-            'memorial_name',
-            'registry_number',
-            'death_certificate_no',
-        ];
+        $search = trim($search);
+        $nameTerms = preg_split('/[\s,]+/u', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $referencePattern = $this->searchPattern($search);
 
-        $query->where(function (Builder $query) use ($columns, $term): void {
-            foreach ($columns as $column) {
-                $query->orWhereRaw("LOWER({$column}) LIKE ?", [$term]);
+        $query->where(function (Builder $matches) use ($nameTerms, $referencePattern): void {
+            if ($nameTerms) {
+                $matches->where(function (Builder $fullName) use ($nameTerms): void {
+                    foreach ($nameTerms as $term) {
+                        $pattern = $this->searchPattern($term);
+                        $fullName->where(function (Builder $parts) use ($pattern): void {
+                            foreach (['first_name', 'middle_name', 'last_name', 'suffix', 'memorial_name'] as $column) {
+                                $parts->orWhereRaw("LOWER($column) LIKE ? ESCAPE '!'", [$pattern]);
+                            }
+                        });
+                    }
+                });
             }
 
-            $query->orWhereHas('unidentifiedDetail', fn (Builder $detailQuery) => $detailQuery
-                ->whereRaw('LOWER(case_reference) LIKE ?', [$term]));
+            $matches->orWhereRaw("LOWER(registry_number) LIKE ? ESCAPE '!'", [$referencePattern])
+                ->orWhereRaw("LOWER(death_certificate_no) LIKE ? ESCAPE '!'", [$referencePattern])
+                ->orWhereHas('unidentifiedDetail', fn (Builder $detail) => $detail
+                    ->whereRaw("LOWER(case_reference) LIKE ? ESCAPE '!'", [$referencePattern]));
         });
+    }
+
+    private function searchPattern(string $text): string
+    {
+        return '%'.strtr(mb_strtolower($text), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
     }
 }
