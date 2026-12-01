@@ -248,16 +248,24 @@ try {
     page.setDefaultTimeout(10000);
     page.on('pageerror', (error) => errors.push(String(error)));
     await page.evaluateOnNewDocument(() => {
-        window.locationMock = { requests: [], watches: 0 };
-        navigator.geolocation.getCurrentPosition = (success, fail, options) => window.locationMock.requests.push({ success, fail, options });
-        navigator.geolocation.watchPosition = (success) => {
+        window.locationMock = { requests: [], watches: 0, cleared: [] };
+        navigator.geolocation.watchPosition = (success, fail, options) => {
+            const id = ++window.locationMock.watches;
+            window.locationMock.requests.push({ id, success, fail, options });
             window.locationMock.watchSuccess = success;
-            return ++window.locationMock.watches;
+            return id;
         };
+        navigator.geolocation.clearWatch = (id) => window.locationMock.cleared.push(id);
     });
     const button = (label) => `::-p-xpath(//button[normalize-space(.)="${label}"])`;
     const click = (label) => page.locator(button(label)).click();
     const show = (label) => page.waitForSelector(button(label), { visible: true });
+    const byLabel = (label) => `::-p-xpath(//label[normalize-space(.)="${label}"]/input)`;
+    const setChecked = async (label, checked) => {
+        const input = await page.waitForSelector(byLabel(label), { visible: true });
+        if ((await input.evaluate((el) => el.checked)) !== checked) await input.press('Space');
+        assert.equal(await input.evaluate((el) => el.checked), checked, label);
+    };
     const result = (label) => `::-p-xpath(//button[contains(@class, "cemetery-map-result") and span[normalize-space(.)="${label}"]])`;
     const find = async (name) => {
         await page.locator('input[type="search"]').fill('Santos');
@@ -265,13 +273,15 @@ try {
         await page.locator(result(name)).click();
         await page.waitForFunction(() => Boolean(document.querySelector('.cemetery-map-selection strong')));
     };
-    const provideReading = async (accuracy) => {
+    const sendReading = async (accuracy, point = coordinates) => {
         await page.waitForFunction(() => window.locationMock.requests.length > 0);
         await page.evaluate(
-            (longitude, latitude, accuracy) => window.locationMock.requests.shift().success({ coords: { longitude, latitude, accuracy } }),
-            ...coordinates,
+            (longitude, latitude, accuracy) => window.locationMock.requests.at(-1).success({ coords: { longitude, latitude, accuracy } }),
+            ...point,
             accuracy,
         );
+    };
+    const waitForCaptureDraft = async () => {
         await page.waitForSelector('.cemetery-capture-accuracy', { visible: true }).catch(async (error) => {
             const geometry = await page.$eval('.leaflet-container', (el) => ({
                 size: [el.clientWidth, el.clientHeight],
@@ -282,6 +292,12 @@ try {
             throw new Error(`Accuracy circle did not render: ${JSON.stringify(geometry)}; browser errors: ${errors.join('; ')}`, { cause: error });
         });
     };
+    const provideReading = async (accuracy) => {
+        await sendReading(accuracy);
+        await waitForCaptureDraft();
+    };
+    const waitForStoppedReading = () =>
+        page.waitForFunction(() => window.locationMock.cleared.includes(window.locationMock.requests.at(-1)?.id));
 
     await page.goto(origin + mapPath);
     const sectionSelect = 'select[name="section_id"]';
@@ -307,21 +323,37 @@ try {
     await find('Pedro Santos');
     assert.match(await page.$eval('.cemetery-map-selection', (el) => el.textContent), /Section A \/ Block B/);
     await click('Capture Plot Location');
-    assert.equal(await page.evaluate(() => window.locationMock.watches), 0);
+    await page.waitForFunction(() => window.locationMock.watches === 1);
     assert.deepEqual(await page.evaluate(() => window.locationMock.requests[0].options), {
         enableHighAccuracy: true,
         maximumAge: 0,
         timeout: 15000,
     });
-    await page.evaluate(() => window.locationMock.requests.shift().fail({ code: 1 }));
+    await page.evaluate(() => window.locationMock.requests.at(-1).fail({ code: 1 }));
     await page.waitForFunction(() => document.querySelector('.cemetery-map-capture')?.textContent.includes('permission was denied'));
+    await waitForStoppedReading();
     assert.equal(await page.$(button('Save Plot Location')), null);
     await click('Retry Location');
-    await provideReading(8);
+    await page.waitForFunction(() => window.locationMock.watches === 2);
+    const coarsePoint = [coordinates[0] + 0.001, coordinates[1]];
+    await sendReading(72, coarsePoint);
+    await page.waitForFunction(() => document.querySelector('.cemetery-map-capture')?.textContent.includes('Best accuracy so far: 72 m.'));
+    assert.equal(await page.$(button('Save Plot Location')), null, 'A coarse first fix is not ready to save');
+    await sendReading(8);
+    await sendReading(31, coarsePoint);
+    await waitForCaptureDraft();
+    await waitForStoppedReading();
     assert.equal(saveRequests.length, 0, 'Preview must never write a pin');
-    assert.equal(await page.$('.cemetery-map-capture input[type="checkbox"]'), null, 'A section fallback is not an existing plot pin');
+    assert.match(await page.$eval('.cemetery-map-capture', (el) => el.textContent), /Reported accuracy: 8 m/);
+    assert.equal(await page.$('::-p-xpath(//label[normalize-space(.)="Replace the existing plot pin"])'), null, 'A section fallback is not an existing plot pin');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+    const verifyPin = 'I verified the pin marks the correct plot';
+    assert.equal(await page.$eval(button('Save Plot Location'), (el) => el.disabled), true, 'A weak fix needs explicit review');
+    await setChecked(verifyPin, true);
+    assert.equal(await page.$eval(button('Save Plot Location'), (el) => el.disabled), false);
     await page.click('[aria-label="Cemetery map"]', { offset: { x: 45, y: 90 } });
+    assert.equal(await page.$eval(button('Save Plot Location'), (el) => el.disabled), true, 'Adjusting the pin requires a fresh review');
+    await setChecked(verifyPin, true);
     await click('Save Plot Location');
     await page.waitForSelector('.cemetery-map-capture', { hidden: true });
     await page.waitForFunction(() => document.querySelector('.cemetery-map-results p')?.textContent === 'No records match this search and filters.');
@@ -340,7 +372,8 @@ try {
     await find('Maria Santos');
     await click('Capture Plot Location');
     await click('Cancel Capture');
-    await page.evaluate(() => window.locationMock.requests.shift().success({ coords: { longitude: 0, latitude: 0, accuracy: 1 } }));
+    await waitForStoppedReading();
+    await sendReading(1, [0, 0]);
     assert.equal(await page.$('.cemetery-capture-pin'), null, 'Late reading must not restore a canceled capture');
     await click('Capture Plot Location');
     await provideReading(4);
@@ -353,7 +386,9 @@ try {
     await page.waitForFunction(() => document.body.textContent.includes('This plot pin changed while you were working'));
     assert.equal(saveRequests.at(-1).version, 4, 'A concurrent edit must not be silently overwritten');
     await click('Capture Plot Location');
+    await sendReading(32, coarsePoint);
     await provideReading(4);
+    await waitForStoppedReading();
     await page.click('.cemetery-map-capture input[type="checkbox"]');
     await click('Save Plot Location');
     await page.waitForSelector('.cemetery-map-capture', { hidden: true });
@@ -438,12 +473,6 @@ try {
 
     await page.goto(origin + mapPath);
     const mapCanvas = '[aria-label="Cemetery map"]';
-    const byLabel = (label) => `::-p-xpath(//label[normalize-space(.)="${label}"]/input)`;
-    const setChecked = async (label, checked) => {
-        const input = await page.waitForSelector(byLabel(label), { visible: true });
-        if ((await input.evaluate((el) => el.checked)) !== checked) await input.press('Space');
-        assert.equal(await input.evaluate((el) => el.checked), checked, label);
-    };
     const waitForNetworkSave = () =>
         page.waitForSelector('::-p-xpath(//button[normalize-space(.)="Cancel walking edit" or normalize-space(.)="Cancel drawing"])', { hidden: true });
     await find('Pedro Santos');
