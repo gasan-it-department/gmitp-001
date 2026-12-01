@@ -13,6 +13,9 @@ import { FormEvent, useState } from 'react';
 interface Props {
     closeUrl: string;
     municipalitySlug: string;
+    decedentName: string;
+    plotLabel: string;
+    intermentDate: string | null;
     label?: string;
     size?: 'default' | 'sm' | 'lg' | 'icon';
     className?: string;
@@ -20,11 +23,38 @@ interface Props {
     activeLease?: PlotLeaseSummary | null;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const dateFormatter = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' });
+const today = () => {
+    const parts = dateFormatter.formatToParts(new Date());
+    return ['year', 'month', 'day'].map((type) => parts.find((part) => part.type === type)?.value).join('-');
+};
+
+const initialForm = (hasLease: boolean): CloseIntermentForm => ({
+    _method: 'patch',
+    end_type: '',
+    ended_date: today(),
+    reason: '',
+    notes: '',
+    permit_reference: '',
+    transfer_destination: '',
+    requesting_party_name: '',
+    requesting_party_contact: '',
+    requesting_party_address: '',
+    requesting_party_relationship: '',
+    requester_is_leaseholder: false,
+    leaseholder_consent_confirmed: false,
+    leaseholder_consent_method: hasLease ? '' : 'not_applicable',
+    leaseholder_consent_reference: '',
+    service_request_notes: '',
+    authorization_evidence: null,
+});
 
 export function CloseIntermentDialog({
     closeUrl,
     municipalitySlug,
+    decedentName,
+    plotLabel,
+    intermentDate,
     label = 'Close Interment',
     size = 'default',
     className,
@@ -36,25 +66,8 @@ export function CloseIntermentDialog({
     const [internalOpen, setInternalOpen] = useState(false);
     const open = externalOpen !== undefined ? externalOpen : internalOpen;
     const setOpen = setExternalOpen ?? setInternalOpen;
-    const form = useForm<CloseIntermentForm>({
-        _method: 'patch',
-        end_type: 'exhumed',
-        ended_date: today(),
-        reason: '',
-        notes: '',
-        permit_reference: '',
-        transfer_destination: '',
-        requesting_party_name: '',
-        requesting_party_contact: '',
-        requesting_party_address: '',
-        requesting_party_relationship: '',
-        requester_is_leaseholder: false,
-        leaseholder_consent_confirmed: false,
-        leaseholder_consent_method: activeLease ? '' : 'not_applicable',
-        leaseholder_consent_reference: '',
-        service_request_notes: '',
-        authorization_evidence: null,
-    });
+    const form = useForm<CloseIntermentForm>(initialForm(Boolean(activeLease)));
+    const errors: typeof form.errors & { interment?: string } = form.errors;
     const needsLeaseholderConsent = Boolean(activeLease && !form.data.requester_is_leaseholder);
     const requesterComplete = form.data.requesting_party_name.trim() !== '' && form.data.requesting_party_relationship.trim() !== '';
     const leaseholderConsentComplete =
@@ -64,49 +77,52 @@ export function CloseIntermentDialog({
             form.data.leaseholder_consent_method !== 'not_applicable' &&
             form.data.leaseholder_consent_reference.trim() !== '');
 
-    const close = () => {
-        if (form.processing) return;
-        setOpen(false);
+    const lastDate = today();
+    const dateComplete = Boolean(
+        form.data.ended_date && form.data.ended_date <= lastDate && (!intermentDate || form.data.ended_date >= intermentDate),
+    );
+    const isTransferOut = form.data.end_type === 'transferred_out';
+    const canSubmit =
+        Boolean(form.data.end_type && dateComplete && form.data.reason.trim()) &&
+        (!isTransferOut || Boolean(form.data.transfer_destination.trim())) &&
+        requesterComplete &&
+        leaseholderConsentComplete;
+
+    const resetForm = () => {
         form.clearErrors();
-        form.setData({
-            _method: 'patch',
-            end_type: 'exhumed',
-            ended_date: today(),
-            reason: '',
-            notes: '',
-            permit_reference: '',
-            transfer_destination: '',
-            requesting_party_name: '',
-            requesting_party_contact: '',
-            requesting_party_address: '',
-            requesting_party_relationship: '',
-            requester_is_leaseholder: false,
-            leaseholder_consent_confirmed: false,
-            leaseholder_consent_method: activeLease ? '' : 'not_applicable',
-            leaseholder_consent_reference: '',
-            service_request_notes: '',
-            authorization_evidence: null,
-        });
+        form.setData(initialForm(Boolean(activeLease)));
+    };
+    const openDialog = () => {
+        resetForm();
+        setOpen(true);
+    };
+    const finish = () => {
+        resetForm();
+        setOpen(false);
+    };
+    const close = () => {
+        if (!form.processing) finish();
     };
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        if (form.processing || !canSubmit) return;
         form.post(closeUrl, {
             headers: { 'X-Municipality-Slug': municipalitySlug },
             forceFormData: true,
             preserveScroll: true,
-            onSuccess: () => setOpen(false),
+            onSuccess: finish,
         });
     };
 
     return (
-        <Dialog open={open} onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : close())}>
+        <Dialog open={open} onOpenChange={(nextOpen) => (nextOpen ? openDialog() : close())}>
             {externalOpen === undefined &&
                 (asDropdownItem ? (
                     <DropdownMenuItem
                         onSelect={(event) => {
                             event.preventDefault();
-                            setOpen(true);
+                            openDialog();
                         }}
                         className={className}
                     >
@@ -114,7 +130,7 @@ export function CloseIntermentDialog({
                         {label}
                     </DropdownMenuItem>
                 ) : (
-                    <Button type="button" variant="outline" size={size} className={className} onClick={() => setOpen(true)}>
+                    <Button type="button" variant="outline" size={size} className={className} onClick={openDialog}>
                         <Archive size={16} className="mr-2" />
                         {label}
                     </Button>
@@ -129,15 +145,26 @@ export function CloseIntermentDialog({
                         </DialogDescription>
                     </DialogHeader>
 
+                    <dl className="mt-4 grid gap-3 rounded-lg border border-[#dce2da] bg-[#edf4ef] p-3 text-sm wrap-anywhere sm:grid-cols-2">
+                        <div>
+                            <dt className="text-xs font-semibold text-[#52665c]">Decedent</dt>
+                            <dd className="font-medium">{decedentName}</dd>
+                        </div>
+                        <div>
+                            <dt className="text-xs font-semibold text-[#52665c]">Plot</dt>
+                            <dd className="font-medium">{plotLabel}</dd>
+                        </div>
+                    </dl>
+
                     <div className="mt-5 grid gap-4">
                         <div className="space-y-2">
-                            <Label>Outcome</Label>
+                            <Label htmlFor="close-outcome">Outcome</Label>
                             <Select
                                 value={form.data.end_type}
                                 onValueChange={(value) => form.setData('end_type', value as CloseIntermentForm['end_type'])}
                             >
-                                <SelectTrigger>
-                                    <SelectValue />
+                                <SelectTrigger id="close-outcome">
+                                    <SelectValue placeholder="Select an outcome" />
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="exhumed">Exhumed</SelectItem>
@@ -152,17 +179,27 @@ export function CloseIntermentDialog({
                             <Input
                                 id="ended-date"
                                 type="date"
+                                required
+                                min={intermentDate ?? undefined}
+                                max={lastDate}
                                 value={form.data.ended_date}
                                 onChange={(event) => form.setData('ended_date', event.target.value)}
                             />
-                            {form.errors.ended_date && <p className="text-sm text-red-600">{form.errors.ended_date}</p>}
+                            {form.errors.ended_date || (form.data.ended_date && !dateComplete) ? (
+                                <p className="text-sm text-red-600">
+                                    {form.errors.ended_date ?? 'Choose a date on or after the interment date and no later than today.'}
+                                </p>
+                            ) : (
+                                intermentDate && <p className="text-xs text-slate-500">Interment date: {intermentDate}</p>
+                            )}
                         </div>
 
-                        {form.data.end_type === 'transferred_out' && (
+                        {isTransferOut && (
                             <div className="space-y-2">
                                 <Label htmlFor="transfer-destination">Transfer destination</Label>
                                 <Input
                                     id="transfer-destination"
+                                    required
                                     value={form.data.transfer_destination}
                                     onChange={(event) => form.setData('transfer_destination', event.target.value)}
                                     placeholder="e.g. BOAC MUNICIPAL CEMETERY or MANILA NORTH CEMETERY"
@@ -192,7 +229,7 @@ export function CloseIntermentDialog({
                                 className="min-h-24"
                             />
                             {form.errors.reason && <p className="text-sm text-red-600">{form.errors.reason}</p>}
-                            {form.errors.interment && <p className="text-sm text-red-600">{form.errors.interment}</p>}
+                            {errors.interment && <p className="text-sm text-red-600">{errors.interment}</p>}
                         </div>
 
                         <div className="space-y-2">
@@ -395,13 +432,9 @@ export function CloseIntermentDialog({
                         <Button type="button" variant="outline" onClick={close} disabled={form.processing}>
                             Cancel
                         </Button>
-                        <Button
-                            type="submit"
-                            variant="destructive"
-                            disabled={form.processing || form.data.reason.trim().length === 0 || !requesterComplete || !leaseholderConsentComplete}
-                        >
+                        <Button type="submit" variant="destructive" disabled={form.processing || !canSubmit}>
                             {form.processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            Close Interment
+                            {isTransferOut ? 'Confirm Transfer Out' : form.data.end_type === 'exhumed' ? 'Confirm Exhumation' : 'Close Interment'}
                         </Button>
                     </DialogFooter>
                 </form>

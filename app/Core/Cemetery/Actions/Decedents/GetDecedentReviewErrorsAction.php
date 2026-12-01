@@ -12,9 +12,7 @@ class GetDecedentReviewErrorsAction
         $decedent->loadMissing('unidentifiedDetail');
         $errors = [];
 
-        if ($decedent->identity_status !== IdentityStatus::UNIDENTIFIED && ! $decedent->date_of_death) {
-            $errors['date_of_death'] = 'A date of death is required before verification.';
-        } elseif ($decedent->date_of_birth && $decedent->date_of_death
+        if ($decedent->date_of_birth && $decedent->date_of_death
             && $decedent->date_of_death->isBefore($decedent->date_of_birth)) {
             $errors['date_of_death'] = 'The date of death cannot be before the date of birth.';
         }
@@ -26,9 +24,7 @@ class GetDecedentReviewErrorsAction
             if (! $decedent->has_legal_name && blank($decedent->memorial_name)) {
                 $errors['memorial_name'] = 'A memorial display name is required.';
             }
-            if (blank($decedent->registry_number)) {
-                $errors['registry_number'] = 'The civil registry number is required.';
-            } elseif (Decedent::query()
+            if (filled($decedent->registry_number) && Decedent::query()
                 ->where('municipal_id', $decedent->municipal_id)
                 ->where('vital_record_type', $decedent->vital_record_type->value)
                 ->where('registry_number', $decedent->registry_number)

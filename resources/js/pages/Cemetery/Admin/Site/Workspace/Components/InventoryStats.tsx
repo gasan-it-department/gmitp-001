@@ -16,7 +16,7 @@ const STAT_CLASSES: Record<StatTone, string> = {
 
 export function InventoryStats({ sectionsCount, inventoryCounts }: Props) {
     return (
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        <section className="grid grid-cols-2 gap-3 @xl:grid-cols-3 @4xl:grid-cols-5" aria-label="Site inventory summary">
             <Stat label="Sections" value={sectionsCount} tone="slate" />
             <Stat label="Total Slots" value={inventoryCounts.total} tone="slate" />
             <Stat label="Available" value={inventoryCounts.available} tone="emerald" />

@@ -1,7 +1,7 @@
 import { CemeterySiteListItem, PlotProfile as PlotProfileType, PlotTypeValue, SelectOption } from '@/Core/Types/Cemetery/cemetery';
 import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { EditPlotDetailsDialog } from '../Dialogs/EditPlotDetailsDialog';
-import { Detail } from '../Helpers';
+import { Detail, profileCard, profileCardTitle } from '../Helpers';
 
 export function DetailsCard({
     plot,
@@ -17,12 +17,12 @@ export function DetailsCard({
     canEditDetails: boolean;
 }) {
     return (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-4 flex items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold text-slate-900">Plot Details</h2>
+        <section className={profileCard}>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2 className={profileCardTitle}>Plot Details</h2>
                 {canEditDetails && <EditPlotDetailsDialog municipality={municipality} site={site} plot={plot} typeOptions={typeOptions} />}
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3 @md:grid-cols-2">
                 <Detail label="Section" value={plot.block?.section?.name} />
                 <Detail label="Block" value={plot.block?.name} />
                 <Detail label="Parent Container" value={plot.parent?.slot_label} />

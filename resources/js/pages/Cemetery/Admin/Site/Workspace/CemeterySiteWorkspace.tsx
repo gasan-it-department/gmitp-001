@@ -2,6 +2,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     CemeterySectionListItem,
     CemeterySiteListItem,
+    IntermentListFilters,
     IntermentListItem,
     PlotInventoryCounts,
     PlotListFilters,
@@ -27,7 +28,8 @@ interface Props {
     municipality: MunicipalityType;
     site: CemeterySiteListItem;
     layout: CemeterySectionListItem[];
-    interments: IntermentListItem[];
+    interments: PaginatedResponse<IntermentListItem>;
+    interment_filters: IntermentListFilters;
     plots: PaginatedResponse<PlotListItem>;
     filters: PlotListFilters;
     status_options: PlotStatusOption[];
@@ -40,6 +42,7 @@ export default function CemeterySiteWorkspace({
     site,
     layout,
     interments,
+    interment_filters,
     plots,
     filters,
     status_options,
@@ -53,28 +56,35 @@ export default function CemeterySiteWorkspace({
         <AppLayout>
             <Head title={site.name} />
 
-            <div className="m-6 space-y-6">
+            <div className="cemetery-workspace space-y-4 sm:space-y-6">
                 <Link
                     href={cemetery.admin.sites.list.page.url(municipality.slug)}
-                    className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-slate-900"
+                    className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[#1c5b50] hover:underline"
                 >
                     <ArrowLeft size={16} />
                     Back to cemetery sites
                 </Link>
 
                 <SiteHeader site={site} municipality={municipality} />
-
-                <Tabs value={tab} onValueChange={setTab} className="space-y-4">
-                    <TabsList className="grid w-full grid-cols-4 sm:w-fit">
-                        <TabsTrigger value="overview">Overview</TabsTrigger>
-                        <TabsTrigger value="layout">Layout</TabsTrigger>
-                        <TabsTrigger value="plots">Plots</TabsTrigger>
-                        <TabsTrigger value="interments">Interments</TabsTrigger>
+                <Tabs value={tab} onValueChange={setTab} className="min-w-0 space-y-4">
+                    <TabsList
+                        aria-label="Site workspace"
+                        className="grid h-auto w-full grid-cols-2 gap-1 border border-[#dce2da] bg-white @md:w-fit @md:grid-cols-4"
+                    >
+                        {['Overview', 'Layout', 'Plots', 'Interments'].map((label) => (
+                            <TabsTrigger
+                                key={label}
+                                value={label.toLowerCase()}
+                                className="min-h-11 data-[state=active]:bg-[#e8f1ec] data-[state=active]:text-[#183e37]"
+                            >
+                                {label}
+                            </TabsTrigger>
+                        ))}
                     </TabsList>
 
                     <TabsContent value="overview" className="space-y-4">
                         <InventoryStats sectionsCount={site.sections_count} inventoryCounts={inventory_counts} />
-                        <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600 shadow-sm">
+                        <div className="rounded-xl border border-[#dce2da] bg-white p-4 text-sm text-[#52665c]">
                             This overview summarizes the physical cemetery inventory. Use the Layout tab to configure Sections, Blocks, and bulk Plot
                             creation.
                         </div>
@@ -106,6 +116,8 @@ export default function CemeterySiteWorkspace({
                     <TabsContent value="interments">
                         <IntermentsTable
                             interments={interments}
+                            filters={interment_filters}
+                            layout={layout}
                             municipalitySlug={municipality.slug}
                             siteId={site.id}
                             siteActive={site.status === 'active'}

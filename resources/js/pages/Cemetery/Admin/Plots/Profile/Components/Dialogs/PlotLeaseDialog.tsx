@@ -8,7 +8,7 @@ import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { useForm } from '@inertiajs/react';
 import { Edit3, Loader2 } from 'lucide-react';
 import { FormEvent, useState } from 'react';
-import { toNumberOrBlank } from '../Helpers';
+import { profileDialog, toNumberOrBlank } from '../Helpers';
 
 export function PlotLeaseDialog({ municipality, site, plot }: { municipality: MunicipalityType; site: CemeterySiteListItem; plot: PlotProfileType }) {
     const [open, setOpen] = useState(false);
@@ -62,11 +62,16 @@ export function PlotLeaseDialog({ municipality, site, plot }: { municipality: Mu
 
     return (
         <Dialog open={open} onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : close())}>
-            <Button type="button" variant="secondary" onClick={() => setOpen(true)} size="sm">
+            <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOpen(true)}
+                className="min-h-11 border-[#dce2da] text-[#1c5b50] hover:bg-[#edf4ef]"
+            >
                 <Edit3 size={14} className="mr-2" />
                 {mode === 'create' ? 'Add Lease' : 'Edit Lease'}
             </Button>
-            <DialogContent>
+            <DialogContent className={profileDialog}>
                 <form onSubmit={submit}>
                     <DialogHeader>
                         <DialogTitle>{mode === 'create' ? 'Add Active Lease' : 'Edit Active Lease'}</DialogTitle>

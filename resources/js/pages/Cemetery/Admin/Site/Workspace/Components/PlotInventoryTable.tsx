@@ -19,6 +19,7 @@ import cemetery from '@/routes/cemetery';
 import { Link, router } from '@inertiajs/react';
 import { Boxes, Layers3, Search, X } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { openRecordFromRow } from '../../../Components/openRecordFromRow';
 
 interface Props {
     plots: PaginatedResponse<PlotListItem>;
@@ -48,6 +49,7 @@ const PER_PAGE_OPTIONS = [10, 15, 25, 50, 100];
 export function PlotInventoryTable({ plots, filters, statusOptions, typeOptions, layout, municipalitySlug, siteId }: Props) {
     const [search, setSearch] = useState(filters.search ?? '');
     const [row, setRow] = useState(filters.row ?? '');
+    const plotUrl = (plotId: string) => cemetery.admin.sites.plots.profile.page.url([municipalitySlug, siteId, plotId]);
 
     const sectionOptions = useMemo(
         () =>
@@ -136,7 +138,7 @@ export function PlotInventoryTable({ plots, filters, statusOptions, typeOptions,
 
     return (
         <div className="space-y-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="rounded-xl border border-[#dce2da] bg-white p-4">
                 <div className="mb-4 flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
                     <div>
                         <h2 className="text-2xl font-bold tracking-tight">Plot Inventory</h2>
@@ -151,7 +153,7 @@ export function PlotInventoryTable({ plots, filters, statusOptions, typeOptions,
                     </div>
                 </div>
 
-                <form onSubmit={submitSearch} className="grid gap-2 lg:grid-cols-[minmax(220px,1fr)_160px_auto]">
+                <form onSubmit={submitSearch} className="grid gap-2 @2xl:grid-cols-[minmax(0,1fr)_140px_auto]">
                     <Input
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
@@ -164,7 +166,7 @@ export function PlotInventoryTable({ plots, filters, statusOptions, typeOptions,
                     </Button>
                 </form>
 
-                <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-[repeat(6,minmax(140px,1fr))_auto]">
+                <div className="mt-3 grid gap-2 @md:grid-cols-2 @4xl:grid-cols-3">
                     <FilterSelect
                         value={filters.scope}
                         placeholder="Rows"
@@ -210,7 +212,58 @@ export function PlotInventoryTable({ plots, filters, statusOptions, typeOptions,
                 </div>
             </div>
 
-            <div className="rounded-lg border bg-white">
+            <div className="grid gap-3 @2xl:grid-cols-2 @[64rem]:hidden">
+                {plots.data.length === 0 && (
+                    <p className="col-span-full rounded-xl border border-[#dce2da] bg-white p-5 text-center text-sm">
+                        No matching Plots are registered for this Site.
+                    </p>
+                )}
+                {plots.data.map((plot) => (
+                    <article
+                        key={plot.id}
+                        className="flex min-w-0 cursor-pointer flex-col rounded-xl border border-[#dce2da] bg-white p-4 wrap-anywhere transition-colors focus-within:bg-[#edf4ef] hover:bg-[#edf4ef]"
+                        onClick={(event) => openRecordFromRow(event, plotUrl(plot.id))}
+                    >
+                        <p className="text-xs font-semibold text-[#52665c]">{plot.type_label ?? 'Plot'}</p>
+                        <h3 className="mt-1 font-semibold">{plot.slot_label || plot.name || '-'}</h3>
+                        {plot.name && plot.name !== plot.slot_label && <p className="text-xs text-[#52665c]">Parent label: {plot.name}</p>}
+                        <dl className="my-3 grid grid-cols-2 gap-3 border-t border-[#e5ebe5] pt-3 text-sm">
+                            <div className="col-span-full">
+                                <dt className="text-xs text-[#52665c]">Section / Block</dt>
+                                <dd>
+                                    {plot.block?.section?.name ?? '-'} / {plot.block?.name ?? '-'}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-[#52665c]">Occupancy</dt>
+                                <dd>{plot.occupancy_label}</dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-[#52665c]">Status</dt>
+                                <dd>{isContainer(plot) ? 'Container' : (plot.status_label ?? '-')}</dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-[#52665c]">Area</dt>
+                                <dd>{formatArea(plot.area_sqm)}</dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-[#52665c]">Location</dt>
+                                <dd>
+                                    {[plot.level ? `Floor ${plot.level}` : null, plot.row ? `Row ${plot.row}` : null, plot.position]
+                                        .filter(Boolean)
+                                        .join(' / ') || '-'}
+                                </dd>
+                            </div>
+                        </dl>
+                        <Button asChild size="lg" variant="outline" className="mt-auto w-full text-[#1c5b50]">
+                            <Link href={plotUrl(plot.id)} aria-label={`View plot ${plot.slot_label || plot.name || ''}`.trim()}>
+                                View Plot
+                            </Link>
+                        </Button>
+                    </article>
+                ))}
+            </div>
+            <div className="hidden rounded-xl border border-[#dce2da] bg-white @[64rem]:block">
                 <div className="max-h-[65vh] overflow-y-auto">
                     <Table>
                         <TableHeader className="sticky top-0 bg-white/95 backdrop-blur">
@@ -236,20 +289,18 @@ export function PlotInventoryTable({ plots, filters, statusOptions, typeOptions,
                                 plots.data.map((plot) => {
                                     const container = isContainer(plot);
                                     const childSlot = plot.parent_plot_id !== null;
+                                    const href = plotUrl(plot.id);
 
                                     return (
-                                        <TableRow key={plot.id} className="transition-colors hover:bg-slate-50/80">
+                                        <TableRow
+                                            key={plot.id}
+                                            className="cursor-pointer transition-colors focus-within:bg-[#edf4ef] hover:bg-[#edf4ef]"
+                                            onClick={(event) => openRecordFromRow(event, href)}
+                                        >
                                             <TableCell className="min-w-[220px]">
                                                 <div className="flex flex-col gap-1">
                                                     <div className="flex flex-wrap items-center gap-2">
-                                                        <Link
-                                                            href={cemetery.admin.sites.plots.profile.page.url({
-                                                                municipality: municipalitySlug,
-                                                                cemetery_site_id: siteId,
-                                                                plot_id: plot.id,
-                                                            })}
-                                                            className="font-mono font-medium text-emerald-700 hover:underline"
-                                                        >
+                                                        <Link href={href} className="font-mono font-medium text-emerald-700 hover:underline">
                                                             {plot.slot_label || '-'}
                                                         </Link>
                                                         {container && (

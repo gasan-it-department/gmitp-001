@@ -2,6 +2,7 @@
 
 use App\Core\Cemetery\Models\Plot;
 use App\Core\Municipality\Models\Municipality;
+use App\Core\Users\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -140,6 +141,46 @@ it('opens a tenant-scoped Site workspace with only that Site Plot inventory', fu
             ->where('inventory_counts.total', 1)
             ->where('inventory_counts.available', 1)
             ->where('inventory_counts.occupied', 0));
+});
+
+it('sorts Plot inventory by Section, Block, and lot number before pagination', function () {
+    $municipalId = $this->gasan->id;
+    $site = workspaceSite($municipalId, 'GASAN CENTRAL');
+    $sectionB = workspaceSection($municipalId, $site, 'SECTION B');
+    $sectionA = workspaceSection($municipalId, $site, 'SECTION A');
+    $blockB = workspaceBlock($municipalId, $sectionB, 'BLOCK 1');
+    $blockTen = workspaceBlock($municipalId, $sectionA, 'BLOCK 10');
+    $blockTwo = workspaceBlock($municipalId, $sectionA, 'BLOCK 2');
+    $sectionBLot = workspacePlot($municipalId, $site, $blockB, 'Lot 1', 'available');
+    $blockTenLot = workspacePlot($municipalId, $site, $blockTen, 'Lot 1', 'available');
+
+    foreach (range(11, 1) as $number) {
+        $lots[$number] = workspacePlot($municipalId, $site, $blockTwo, "Lot $number", 'available');
+    }
+
+    $params = [
+        'municipality' => $this->gasan->slug,
+        'cemetery_site_id' => $site,
+        'per_page' => 10,
+    ];
+
+    $this->get(route('cemetery.admin.sites.workspace.page', $params))
+        ->assertOk()
+        ->assertInertia(function (Assert $page) use ($lots): void {
+            $page->has('plots.data', 10);
+
+            foreach (range(1, 10) as $number) {
+                $page->where('plots.data.'.($number - 1).'.id', $lots[$number]);
+            }
+        });
+
+    $this->get(route('cemetery.admin.sites.workspace.page', $params + ['page' => 2]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('plots.data', 3)
+            ->where('plots.data.0.id', $lots[11])
+            ->where('plots.data.1.id', $blockTenLot)
+            ->where('plots.data.2.id', $sectionBLot));
 });
 
 it('updates Cemetery Site details without changing operational status', function () {
@@ -284,15 +325,15 @@ it('filters Site Plot inventory by assignable apartment slots and search', funct
         'cemetery_site_id' => $site,
         'scope' => 'assignable',
         'type' => 'apartment_niche',
-        'search' => 'n03',
+        'search' => 'B-R2-N03',
     ]))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('filters.scope', 'assignable')
             ->where('filters.type', 'apartment_niche')
-            ->where('filters.search', 'n03')
+            ->where('filters.search', 'B-R2-N03')
             ->has('plots.data', 1)
-            ->where('plots.data.0.slot_label', 'APARTMENT A-F2-R2-N03')
+            ->where('plots.data.0.slot_label', 'APARTMENT A · B-R2-N03')
             ->where('plots.data.0.status', 'occupied'));
 
     expect($availableSlot)->not->toBe($occupiedSlot);
@@ -548,6 +589,91 @@ it('fails closed when Plot lease create and update target another tenant or sibl
         ->and(DB::table('cemetery_plot_leases')->where('leaseholder_name', 'FORGED SIBLING HOLDER')->exists())->toBeFalse();
 });
 
+it('finds a single-wall niche by its displayed code without changing the stored address', function () {
+    $site = workspaceSite($this->gasan->id, 'GASAN CENTRAL');
+    $block = workspaceBlock($this->gasan->id, workspaceSection($this->gasan->id, $site, 'SECTION A'), 'BLOCK 1');
+    $parent = workspaceApartmentPlot($this->gasan->id, $site, $block, 'CHILD', null, null, null, null, 'slotted', null, 1);
+    $id = workspaceApartmentPlot($this->gasan->id, $site, $block, 'CHILD', $parent, 1, 'R1', 'N1', 'shared', 'available', 1);
+    $this->get(route('cemetery.admin.sites.workspace.page', [
+        'municipality' => $this->gasan->slug, 'cemetery_site_id' => $site, 'scope' => 'assignable', 'search' => 'a-1',
+    ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('plots.data', 1)->where('plots.data.0.id', $id)->where('plots.data.0.slot_label', 'CHILD · A-1'));
+
+    $this->assertDatabaseHas('cemetery_plots', ['id' => $id, 'level' => 1, 'row' => 'R1', 'position' => 'N1']);
+});
+
+it('orders apartment profile niches by tier, natural row and natural position', function () {
+    $tenant = $this->gasan->id;
+    $site = workspaceSite($tenant, 'GASAN CENTRAL');
+    $block = workspaceBlock($tenant, workspaceSection($tenant, $site, 'SECTION A'), 'BLOCK 1');
+    $parent = workspaceApartmentPlot($tenant, $site, $block, 'APARTMENT', null, null, null, null, 'slotted', null, 4);
+    $slot = fn ($tier, $row, $position) => workspaceApartmentPlot($tenant, $site, $block, 'APARTMENT', $parent, $tier, $row, $position, 'shared', 'available', 1);
+    $b = $slot(2, 'R1', 'N1');
+    $r10 = $slot(1, 'R10', 'N1');
+    $n10 = $slot(1, 'R2', 'N010');
+    $n2 = $slot(1, 'R2', 'N2');
+
+    $this->get(route('cemetery.admin.sites.plots.profile.page', [
+        'municipality' => $this->gasan->slug, 'cemetery_site_id' => $site, 'plot_id' => $parent,
+    ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('plot.child_niches.0.id', $n2)->where('plot.child_niches.0.tier_label', 'A')
+        ->where('plot.child_niches.1.id', $n10)->where('plot.child_niches.2.id', $r10)
+        ->where('plot.child_niches.3.id', $b)->where('plot.child_niches.3.tier_label', 'B'));
+});
+
+it('offers pin editing only to map managers and uses the apartment pin for a niche', function () {
+    $tenant = $this->gasan->id;
+    $site = workspaceSite($tenant, 'GASAN CENTRAL');
+    $block = workspaceBlock($tenant, workspaceSection($tenant, $site, 'SECTION A'), 'BLOCK 1');
+    $parent = workspaceApartmentPlot($tenant, $site, $block, 'APARTMENT A', null, null, null, null, 'slotted', null, 2);
+    $niche = workspaceApartmentPlot($tenant, $site, $block, 'APARTMENT A', $parent, 1, 'R1', 'N1', 'shared', 'available', 1);
+    $lot = workspacePlot($tenant, $site, $block, 'LOT 1', 'available');
+    $profile = fn (string $id) => route('cemetery.admin.sites.plots.profile.page', [
+        'municipality' => $this->gasan->slug, 'cemetery_site_id' => $site, 'plot_id' => $id,
+    ]);
+
+    $this->get($profile($niche))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('can_manage_map', false)->where('has_map_pin', false));
+
+    Schema::create('cemetery_map_locations', function (Blueprint $table) {
+        $table->ulid('municipal_id');
+        $table->ulid('cemetery_site_id');
+        $table->string('kind');
+        $table->ulid('plot_id');
+        $table->json('points');
+    });
+
+    try {
+        $user = new class extends User
+        {
+            public function can($abilities, $arguments = []): bool
+            {
+                return $abilities === 'cemetery.maps.manage';
+            }
+
+            public function getMorphClass()
+            {
+                return 'user';
+            }
+        };
+        $user->setRawAttributes(['id' => (string) Str::ulid(), 'municipal_id' => $tenant]);
+        $this->actingAs($user);
+
+        $this->get($profile($lot))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('can_manage_map', true)->where('has_map_pin', false));
+
+        DB::table('cemetery_map_locations')->insert([
+            'municipal_id' => $tenant, 'cemetery_site_id' => $site, 'kind' => 'plot',
+            'plot_id' => $parent, 'points' => json_encode([[121.85, 13.318]], JSON_THROW_ON_ERROR),
+        ]);
+
+        $this->get($profile($niche))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('can_manage_map', true)->where('has_map_pin', true));
+    } finally {
+        Schema::dropIfExists('cemetery_map_locations');
+    }
+});
+
 it('shows child niches for slotted apartment parent Plot profiles', function () {
     $site = workspaceSite($this->gasan->id, 'GASAN CENTRAL');
     $block = workspaceBlock(
@@ -572,7 +698,7 @@ it('shows child niches for slotted apartment parent Plot profiles', function () 
             ->where('plot.occupancy_label', '1 / 2')
             ->has('plot.child_niches', 1)
             ->where('plot.child_niches.0.id', $slot)
-            ->where('plot.child_niches.0.slot_label', 'APARTMENT A-F1-R1-N01')
+            ->where('plot.child_niches.0.slot_label', 'APARTMENT A · A-01')
             ->where('plot.child_niches.0.occupancy_label', '1 / 2'));
 });
 
@@ -1359,7 +1485,7 @@ it('generates apartment niche containers and floor row niche slots', function ()
         ->and($parent->capacity)->toBe(12)
         ->and($parent->area_sqm)->toBeNull()
         ->and(DB::table('cemetery_plots')->where('parent_plot_id', $parent->id)->count())->toBe(12)
-        ->and($lastSlot->slot_label)->toBe('APARTMENT A-F2-R2-N03')
+        ->and($lastSlot->slot_label)->toBe('APARTMENT A · B-R2-N03')
         ->and($lastSlot->status->value)->toBe('available')
         ->and($lastSlot->occupancy_mode->value)->toBe('shared')
         ->and($lastSlot->capacity)->toBe(3)
@@ -1411,7 +1537,7 @@ it('appends niche slots to an existing apartment parent', function () {
     expect(Plot::query()->whereNull('parent_plot_id')->count())->toBe(1)
         ->and($parent->capacity)->toBe(3)
         ->and(Plot::query()->where('parent_plot_id', $parent->id)->where('position', 'N03')->sole()->slot_label)
-        ->toBe('APARTMENT A-F1-R1-N03');
+        ->toBe('APARTMENT A · A-03');
 });
 
 it('rejects appending apartment slots through the new apartment generator', function () {

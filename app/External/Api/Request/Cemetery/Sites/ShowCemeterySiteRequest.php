@@ -1,6 +1,6 @@
 <?php
 
-namespace App\External\Api\Request\Cemetery\Plots;
+namespace App\External\Api\Request\Cemetery\Sites;
 
 use App\Core\Cemetery\Dto\Plots\PlotListFiltersDto;
 use App\Core\Cemetery\Enums\PlotStatus;
@@ -8,7 +8,7 @@ use App\Core\Cemetery\Enums\PlotTypes;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-class ListPlotsRequest extends FormRequest
+class ShowCemeterySiteRequest extends FormRequest
 {
     public function authorize(): bool
     {
@@ -31,11 +31,16 @@ class ListPlotsRequest extends FormRequest
             ])],
             'per_page' => ['nullable', 'integer', Rule::in([10, 15, 25, 50, 100])],
             'page' => ['nullable', 'integer', 'min:1'],
+            'interments_page' => ['nullable', 'integer', 'min:1'],
+            'interment_search' => ['nullable', 'string', 'max:120'],
+            'interment_section_id' => ['nullable', 'ulid'],
+            'interment_block_id' => ['nullable', 'ulid'],
+            'interment_unmapped_only' => ['sometimes', 'boolean'],
             'tab' => ['nullable', 'string', Rule::in(['overview', 'layout', 'plots', 'interments'])],
         ];
     }
 
-    public function filters(): array
+    public function plotFilters(): array
     {
         return $this->safe()->only([
             'search',
@@ -47,5 +52,15 @@ class ListPlotsRequest extends FormRequest
             'scope',
             'per_page',
         ]);
+    }
+
+    public function intermentFilters(): array
+    {
+        return [
+            'search' => $this->validated('interment_search'),
+            'section_id' => $this->validated('interment_section_id'),
+            'block_id' => $this->validated('interment_block_id'),
+            'unmapped_only' => $this->boolean('interment_unmapped_only'),
+        ];
     }
 }

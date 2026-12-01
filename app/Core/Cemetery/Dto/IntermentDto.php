@@ -15,7 +15,7 @@ final readonly class IntermentDto
         public string $municipalId,
         public string $decedentId,
         public string $plotId,
-        public string $intermentDate,
+        public ?string $intermentDate,
         public string $type,
         public ?string $notes,
         public ?string $pendingDocumentReason,
@@ -31,13 +31,19 @@ final readonly class IntermentDto
         public ?string $leaseholderConsentReference,
         public ?string $serviceRequestNotes,
         public ?UploadedFile $authorizationEvidence,
+        public ?string $historicalSource = null,
+        public ?array $historicalRequester = null,
     ) {}
 
     public static function fromRequest(array $validated): self
     {
-        $intermentDate = self::normalizeDate($validated['interment_date']);
+        $intermentDate = !empty($validated['interment_date']) ? self::normalizeDate($validated['interment_date']) : null;
 
         return new self(
+            historicalSource: !empty($validated['historical']) ? self::cleanText($validated['historical_source'] ?? null) : null,
+            historicalRequester: !empty($validated['historical'])
+                ? (array_filter(array_map(self::cleanText(...), $validated['historical_requester'] ?? []), fn ($value) => $value !== null) ?: null)
+                : null,
             municipalId: app('municipal_id'),
             decedentId: $validated['decedent_id'],
             plotId: $validated['plot_id'],

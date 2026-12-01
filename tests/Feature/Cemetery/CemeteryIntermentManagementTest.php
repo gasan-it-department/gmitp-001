@@ -1,9 +1,15 @@
 <?php
 
 use App\Core\Cemetery\Actions\Decedents\GetDecedentProfileAction;
+use App\Core\Cemetery\Models\CemeteryMapBackground;
+use App\Core\Cemetery\Models\CemeteryWalkingNetwork;
 use App\Core\Municipality\Models\Municipality;
+use App\Core\Users\Models\Permission;
 use App\Core\Users\Models\User;
 use App\External\Api\Resources\Cemetery\Decedents\DecedentDetailsResource;
+use App\Http\Middleware\Admin\AdminGuardMiddleware;
+use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\Municipality\SetMunicipalityContext;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -84,6 +90,8 @@ beforeEach(function () {
         require database_path('migrations/2026_06_15_000003_create_cemetery_interment_readiness_overrides_table.php'),
     ];
 
+    $this->migrations[] = require database_path('migrations/2026_11_24_000001_support_historical_cemetery_encoding.php');
+    $this->migrations[] = require database_path('migrations/2026_11_24_000002_add_historical_requester_to_interments.php');
     foreach ($this->migrations as $migration) {
         $migration->up();
     }
@@ -113,6 +121,213 @@ afterEach(function () {
     Schema::dropIfExists('municipalities');
 });
 
+it('shows live verified interments and map pins only for visible cemetery locators', function () {
+    $this->withoutVite();
+    Schema::create('cemetery_map_backgrounds', function (Blueprint $t) {
+        $t->ulid('id')->primary(); $t->ulid('municipal_id'); $t->ulid('cemetery_site_id'); $t->string('category'); $t->string('format');
+        $t->boolean('active'); $t->boolean('local_only'); $t->string('name'); $t->text('bounds')->nullable(); $t->string('attribution')->nullable();
+        $t->timestamps();
+    });
+    Schema::create('cemetery_map_locations', function (Blueprint $t) {
+        $t->ulid('municipal_id'); $t->ulid('cemetery_site_id'); $t->string('kind'); $t->ulid('plot_id')->nullable(); $t->ulid('block_id')->nullable(); $t->ulid('section_id')->nullable(); $t->text('points');
+    });
+    Schema::table('cemetery_plots', fn (Blueprint $t) => $t->unique(['id', 'municipal_id', 'cemetery_site_id'], 'cem_plots_map_owner_unique'));
+    $walking = require database_path('migrations/2026_11_20_000001_create_cemetery_walking_network_tables.php');
+    $walking->up();
+    $migration = require database_path('migrations/2026_11_24_000003_create_cemetery_locator_publications.php');
+    $migration->up();
+    $visibility = require database_path('migrations/2026_11_25_000001_add_locator_visibility_to_cemetery_sites.php');
+    $visibility->up();
+    try {
+        $tenant = $this->gasan->id;
+        $site = intermentSite($tenant, 'Central');
+        $block = intermentBlock($tenant, intermentSection($tenant,$site,'A'), 'B');
+        $plot = intermentPlot($tenant,$site,$block,'BlueLot','occupied');
+        $wall = intermentPlot($tenant,$site,$block,'Apartment 1','available','slotted');
+        DB::table('cemetery_plots')->where('id',$plot)->update(['parent_plot_id'=>$wall]);
+        DB::table('cemetery_map_locations')->insert(['municipal_id'=>$tenant,'cemetery_site_id'=>$site,'kind'=>'plot','plot_id'=>$wall,'points'=>'[[121.85,13.31]]']);
+        $pedro = intermentVerifiedDecedent($tenant, 'Santos', 'Pedro');
+        $record = intermentRecord($tenant, $pedro, $plot, '2020-01-01', ['historical_requester' => '{"name":"Private requester"}']);
+        CemeteryWalkingNetwork::create([
+            'cemetery_site_id' => $site, 'municipal_id' => $tenant, 'version' => 1,
+            'markers' => [
+                ['id' => 'gate', 'kind' => 'gate', 'label' => 'Entry', 'note' => 'Staff only', 'point' => [121.85, 13.31]],
+                ['id' => 'chapel', 'kind' => 'landmark', 'label' => 'Chapel', 'note' => 'Staff only', 'point' => [121.86, 13.32]],
+                ['id' => 'junction', 'kind' => 'junction', 'label' => 'Staff junction label', 'point' => [121.85, 13.32]],
+            ],
+            'walkways' => [
+                ['id' => 'entrance-path', 'start_id' => 'gate', 'end_id' => 'junction', 'points' => [[121.851, 13.315]]],
+                ['id' => 'chapel-path', 'start_id' => 'junction', 'end_id' => 'chapel', 'points' => []],
+            ],
+        ]);
+        DB::table('cemetery_map_walkway_access')->insert([
+            'municipal_id' => $tenant, 'cemetery_site_id' => $site, 'plot_id' => $wall, 'marker_id' => 'chapel',
+        ]);
+        $base = '/'.$this->gasan->slug.'/cemetery';
+        $review = $base.'/admin/sites/'.$site.'/locator-review';
+        $url = $base.'/locator?q=ped';
+        $empty = fn (Assert $p) => $p->component('Cemetery/Public/GraveLocator')->has('results', 0)->has('walkingBySite', 0);
+        expect(Schema::hasTable('cemetery_locator_publications'))->toBeFalse();
+        $this->get($url)->assertInertia($empty);
+        $user = intermentStaffUser();
+        $user->municipal_id = $tenant;
+        $this->actingAs($user);
+        $page = $this->get($review.'?q=ped')->assertOk();
+        $row = $page->original->getData()['page']['props']['rows'][0];
+        expect($row['preview']['precision'])->toBe('Apartment location')
+            ->and($row['preview']['points'])->toBe([[121.85,13.31]])
+            ->and($row['preview']['walkway_access_id'])->toBe('chapel');
+        $this->post($review)->assertRedirect();
+        $this->get($url)->assertInertia(fn(Assert $p) => $p->has('results',1)->where('results.0.name','Pedro Santos')->missing('results.0.historical_requester')->missing('results.0.registry_number'));
+        $this->get($url)->assertInertia(fn (Assert $p) => $p
+            ->where('results.0.walkway_access_id', 'chapel')
+            ->missing('results.0.plot_id')
+            ->has("walkingBySite.$site.markers", 3)
+            ->where("walkingBySite.$site.markers.0.label", 'Main Gate')
+            ->where("walkingBySite.$site.markers.1.label", 'Chapel')
+            ->where("walkingBySite.$site.markers.1.point", [121.86, 13.32])
+            ->where("walkingBySite.$site.markers.2.label", 'Walkway access point')
+            ->missing("walkingBySite.$site.markers.1.note")
+            ->has("walkingBySite.$site.walkways", 2)
+            ->where("walkingBySite.$site.walkways.0.points", [[121.851, 13.315]])
+            ->missing("walkingBySite.$site.walkways.0.id")
+            ->missing("walkingBySite.$site.plot_access"));
+        DB::table('cemetery_map_locations')->where('plot_id', $wall)->update(['points' => '[[121.86,13.32]]']);
+        $this->get($url)->assertInertia(fn (Assert $p) => $p->where('results.0.points', [[121.86, 13.32]]));
+        DB::table('cemetery_map_locations')->where('plot_id', $wall)->delete();
+        $this->get($url)->assertInertia(fn (Assert $p) => $p->where('results.0.precision', 'Not mapped')->has('results.0.points', 0)
+            ->where('results.0.walkway_access_id', null)->has("walkingBySite.$site.walkways", 2));
+        DB::table('cemetery_decedents')->where('id', $pedro)->update(['last_name' => 'Garcia']);
+        $this->get($base.'/locator?q=Santos+Pedro')->assertInertia($empty);
+        $this->get($base.'/locator?q=garcia+pedro')->assertInertia(fn (Assert $p) => $p->where('results.0.name', 'Pedro Garcia'));
+        app()->instance('municipal_id', $this->boac->id);
+        $this->get('/'.$this->boac->slug.'/cemetery/locator?q=ped')->assertInertia($empty);
+        app()->instance('municipal_id', $tenant);
+        $this->get($base.'/locator?q=BlueLot')->assertInertia($empty);
+        $otherPlot = intermentPlot($tenant,$site,$block,'Lot 2','occupied');
+        intermentRecord($tenant, intermentVerifiedDecedent($tenant,'Santos','Maria'), $otherPlot,'2020-01-01');
+        $this->get($base.'/locator?q=Maria')->assertInertia(fn(Assert $p) => $p->has('results',1)->where('results.0.precision','Not mapped'));
+        $draft = intermentVerifiedDecedent($tenant, 'Santos', 'Draft');
+        DB::table('cemetery_decedents')->where('id', $draft)->update(['registration_status' => 'draft']);
+        intermentRecord($tenant, $draft, $otherPlot, '2020-01-01');
+        $this->get($base.'/locator?q=Draft')->assertInertia($empty);
+        $this->get($base.'/locator?q=%25%25')->assertInertia($empty);
+        $image = (string) Str::ulid();
+        DB::table('cemetery_map_backgrounds')->insert(['id'=>$image,'municipal_id'=>$tenant,'cemetery_site_id'=>$site,'category'=>'satellite','format'=>'image','name'=>'Test','active'=>true,'local_only'=>true]);
+        $this->patch($review.'/images/'.$image,['publish'=>true])->assertNotFound();
+        $this->get($base.'/locator/images/'.$image)->assertNotFound();
+
+        Storage::fake('local');
+        $publicImage = CemeteryMapBackground::query()->create([
+            'municipal_id' => $tenant, 'cemetery_site_id' => $site, 'category' => 'satellite',
+            'format' => 'image', 'name' => 'Approved reference', 'active' => true, 'local_only' => false,
+            'bounds' => [121.84, 13.30, 121.86, 13.33],
+        ]);
+        $publicImage->addMediaFromString(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII='))
+            ->usingFileName('reference.png')->toMediaCollection('map_reference');
+        $imageUrl = $base.'/locator/images/'.$publicImage->id;
+        $this->patch($review.'/images/'.$publicImage->id, ['publish' => true])->assertRedirect();
+        $this->get($imageUrl)->assertOk();
+        DB::table('cemetery_interments')->where('id',$record)->update(['ended_at'=>now()]);
+        $this->get($url)->assertInertia($empty);
+        $this->delete($review)->assertRedirect();
+        $this->get($base.'/locator?q=Maria')->assertInertia(fn (Assert $p) => $empty($p)->where('available', false));
+        $this->get($imageUrl)->assertNotFound();
+        DB::table('cemetery_decedents')->where('first_name', 'Maria')->update(['last_name' => 'Reyes']);
+        $staffPreviewUrl = route('cemetery-sites.map.background.file', [
+            'cemetery_site_id' => $site, 'background_id' => $publicImage->id, 'municipality' => $this->gasan->slug,
+        ]);
+        $this->get($review.'?q=Maria')->assertInertia(fn (Assert $p) => $p
+            ->where('siteName', 'Central')
+            ->where('visible', false)
+            ->where('more', false)
+            ->has('rows', 1)
+            ->has('previewWalking.markers', 3)
+            ->has('previewWalking.walkways', 2)
+            ->missing('previewWalking.markers.0.note')
+            ->where('publishedImages.0.url', $staffPreviewUrl));
+        $this->get($staffPreviewUrl)->assertOk();
+        $this->post($review)->assertRedirect();
+        $this->get($base.'/locator?q=Maria')->assertInertia(fn (Assert $p) => $p->has('results', 1)->where('results.0.name', 'Maria Reyes')->where('available', true));
+        $this->get($imageUrl)->assertOk();
+    } finally {
+        $visibility->down();
+        $migration->down();
+        $walking->down();
+        Schema::dropIfExists('cemetery_map_locations'); Schema::dropIfExists('cemetery_map_backgrounds');
+    }
+});
+
+it('loads map plot targets only for a specific block and keeps saved pin labels', function () {
+    $this->withMiddleware();
+    $this->withoutMiddleware([SetMunicipalityContext::class, AdminGuardMiddleware::class, HandleInertiaRequests::class]);
+    $permissions = require database_path('migrations/2025_12_16_160234_create_permission_tables.php');
+    $permissions->up();
+    Schema::table('cemetery_blocks', fn (Blueprint $table) => $table->ulid('cemetery_site_id')->nullable());
+    Schema::create('cemetery_map_backgrounds', function (Blueprint $table) {
+        $table->ulid('municipal_id');
+        $table->ulid('cemetery_site_id');
+        $table->timestamp('created_at')->nullable();
+    });
+    Schema::create('cemetery_map_locations', function (Blueprint $table) {
+        $table->ulid('municipal_id');
+        $table->ulid('cemetery_site_id');
+        $table->string('kind');
+        $table->ulid('plot_id');
+        $table->ulid('block_id')->nullable();
+        $table->ulid('section_id')->nullable();
+        $table->json('points');
+    });
+
+    try {
+        $tenant = $this->gasan->id;
+        $site = intermentSite($tenant, 'Primary Cemetery');
+        $section = intermentSection($tenant, $site, 'Section A');
+        $block = intermentBlock($tenant, $section, 'General');
+        $otherBlock = intermentBlock($tenant, $section, 'Extension');
+        DB::table('cemetery_blocks')->whereIn('id', [$block, $otherBlock])->update(['cemetery_site_id' => $site]);
+        $plot = intermentPlot($tenant, $site, $block, 'Lot 1', 'occupied');
+        $wall = intermentPlot($tenant, $site, $block, 'Apartment A', 'available', 'slotted');
+        $niche = intermentPlot($tenant, $site, $block, 'Niche A1', 'available');
+        DB::table('cemetery_plots')->where('id', $niche)->update(['parent_plot_id' => $wall]);
+        intermentPlot($tenant, $site, $otherBlock, 'Lot 1', 'available');
+        DB::table('cemetery_map_locations')->insert([
+            'municipal_id' => $tenant, 'cemetery_site_id' => $site, 'kind' => 'plot',
+            'plot_id' => $plot, 'points' => '[[121.85,13.31]]',
+        ]);
+
+        $otherSite = intermentSite($tenant, 'Other Cemetery');
+        $outsideBlock = intermentBlock($tenant, intermentSection($tenant, $otherSite, 'Section A'), 'General');
+        DB::table('cemetery_blocks')->where('id', $outsideBlock)->update(['cemetery_site_id' => $otherSite]);
+
+        $staff = intermentStaffUser();
+        $staff->municipal_id = $tenant;
+        $staff->givePermissionTo(Permission::findOrCreate('cemetery.access', 'web'));
+        $this->actingAs($staff);
+        $map = "/api/cemetery-sites/$site/map";
+        $summary = $this->getJson($map)->assertOk()->assertJsonCount(4, 'data.targets')
+            ->assertJsonPath('data.locations.0.plot_label', 'Lot 1')
+            ->assertJsonPath('data.locations.0.plot_block_id', $block);
+        expect(array_column($summary->json('data.targets'), 'kind'))->not->toContain('plot');
+        $this->getJson("$map/blocks/$block/targets")->assertForbidden();
+        $staff->givePermissionTo(Permission::findOrCreate('cemetery.maps.manage', 'web'));
+        $inventory = $this->getJson("$map/blocks/$block/targets")->assertOk()->assertJsonCount(2, 'data')->json('data');
+        expect(array_column($inventory, 'id'))->toEqualCanonicalizing([$plot, $wall]);
+        $this->getJson("$map/blocks/$outsideBlock/targets")->assertNotFound();
+        $this->getJson("$map/locate/$niche")->assertOk()
+            ->assertJsonPath('data.section_id', $section)
+            ->assertJsonPath('data.block_id', $block)
+            ->assertJsonPath('data.mapping_target.id', $wall);
+
+        app()->instance('municipal_id', $this->boac->id);
+        $this->getJson("$map/blocks/$block/targets")->assertForbidden();
+    } finally {
+        Schema::dropIfExists('cemetery_map_locations');
+        Schema::dropIfExists('cemetery_map_backgrounds');
+        $permissions->down();
+    }
+});
+
 it('lists active interments only for the selected Site workspace', function () {
     $selectedSite = intermentSite($this->gasan->id, 'GASAN CENTRAL');
     $siblingSite = intermentSite($this->gasan->id, 'TIGUION CEMETERY');
@@ -133,11 +348,87 @@ it('lists active interments only for the selected Site workspace', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('Cemetery/Admin/Site/Workspace/CemeterySiteWorkspace')
-            ->has('interments', 1)
-            ->where('interments.0.decedent_id', $selectedDecedent)
-            ->where('interments.0.plot_label', 'LOT 701')
-            ->where('interments.0.section_name', 'NEW ANNEX')
-            ->where('interments.0.block_name', 'GENERAL'));
+            ->has('interments.data', 1)
+            ->where('interments.data.0.decedent_id', $selectedDecedent)
+            ->where('interments.data.0.plot_label', 'LOT 701')
+            ->where('interments.data.0.section_name', 'NEW ANNEX')
+            ->where('interments.data.0.block_name', 'GENERAL'));
+});
+
+it('filters the active interment worklist by name, area, lot, niche and shared apartment pin', function () {
+    $tenant = $this->gasan->id;
+    $site = intermentSite($tenant, 'GASAN CENTRAL');
+    $sectionA = intermentSection($tenant, $site, 'SECTION A');
+    $sectionB = intermentSection($tenant, $site, 'SECTION B');
+    $blockA = intermentBlock($tenant, $sectionA, 'GENERAL');
+    $blockB = intermentBlock($tenant, $sectionB, 'GENERAL');
+    $lotA = intermentPlot($tenant, $site, $blockA, 'LOT 1', 'occupied');
+    $lotB = intermentPlot($tenant, $site, $blockB, 'LOT 1', 'occupied');
+    $apartment = intermentPlot($tenant, $site, $blockA, 'APARTMENT NORTH', null, 'slotted', 2, 'apartment_niche');
+    $niche = intermentPlot($tenant, $site, $blockA, 'APARTMENT NORTH', 'occupied', 'single', 1, 'apartment_niche');
+    DB::table('cemetery_plots')->where('id', $niche)->update(['parent_plot_id' => $apartment, 'level' => 1, 'row' => 'R1', 'position' => 'N1']);
+
+    $pedro = intermentRecord($tenant, intermentVerifiedDecedent($tenant, 'SANTOS', 'PEDRO'), $lotA, '2020-01-01');
+    intermentRecord($tenant, intermentVerifiedDecedent($tenant, 'SANTOS', 'PEDRO'), $lotB, '2020-01-02');
+    $maria = intermentRecord($tenant, intermentVerifiedDecedent($tenant, 'SANTOS', 'MARIA'), $niche, '2020-01-03');
+    intermentRecord($tenant, intermentVerifiedDecedent($tenant, 'SANTOS', 'FORMER'), $lotA, '2019-01-01', ['ended_at' => now()]);
+
+    $get = fn (array $query) => $this->get(route('cemetery.admin.sites.workspace.page', [
+        'municipality' => $this->gasan->slug, 'cemetery_site_id' => $site, 'tab' => 'interments',
+    ] + $query))->assertOk();
+
+    $get(['interment_search' => 'santos, ped', 'interment_section_id' => $sectionA])
+        ->assertInertia(fn (Assert $page) => $page->has('interments.data', 1)->where('interments.data.0.id', $pedro));
+    $get(['interment_search' => 'LOT 1', 'interment_block_id' => $blockA])
+        ->assertInertia(fn (Assert $page) => $page->has('interments.data', 1)->where('interments.data.0.id', $pedro));
+    $get(['interment_search' => 'Apartment North · A-1'])
+        ->assertInertia(fn (Assert $page) => $page->has('interments.data', 1)->where('interments.data.0.id', $maria));
+    $get(['interment_section_id' => $sectionA, 'interment_block_id' => $blockB])
+        ->assertInertia(fn (Assert $page) => $page->has('interments.data', 0));
+
+    Schema::create('cemetery_map_locations', function (Blueprint $table) {
+        $table->ulid('municipal_id');
+        $table->ulid('cemetery_site_id');
+        $table->string('kind');
+        $table->ulid('plot_id')->nullable();
+        $table->json('points');
+    });
+    try {
+        DB::table('cemetery_map_locations')->insert([
+            ['municipal_id' => $tenant, 'cemetery_site_id' => $site, 'kind' => 'plot', 'plot_id' => $apartment, 'points' => '[[121.85,13.31]]'],
+            ['municipal_id' => $tenant, 'cemetery_site_id' => $site, 'kind' => 'section', 'plot_id' => null, 'points' => '[[121.85,13.31],[121.86,13.31],[121.86,13.32]]'],
+        ]);
+
+        $query = ['interment_section_id' => $sectionA, 'interment_unmapped_only' => 1];
+        $get($query)->assertInertia(fn (Assert $page) => $page
+            ->has('interments.data', 1)
+            ->where('interments.data.0.id', $pedro)
+            ->where('interment_filters.unmapped_only', true));
+        DB::table('cemetery_map_locations')->where('plot_id', $apartment)->update(['points' => '[]']);
+        $get($query)->assertInertia(fn (Assert $page) => $page->has('interments.data', 2));
+    } finally {
+        Schema::dropIfExists('cemetery_map_locations');
+    }
+});
+
+it('paginates active interments independently from the plots tab', function () {
+    $tenant = $this->gasan->id;
+    $site = intermentSite($tenant, 'GASAN CENTRAL');
+    $block = intermentBlock($tenant, intermentSection($tenant, $site, 'SECTION A'), 'GENERAL');
+    $plot = intermentPlot($tenant, $site, $block, 'SHARED LOT', 'occupied', 'shared', 30);
+    foreach (range(1, 26) as $number) {
+        intermentRecord($tenant, intermentVerifiedDecedent($tenant, 'SANTOS', 'TEST '.$number), $plot, '2020-01-01');
+    }
+
+    $this->get(route('cemetery.admin.sites.workspace.page', [
+        'municipality' => $this->gasan->slug, 'cemetery_site_id' => $site, 'tab' => 'interments',
+        'interments_page' => 2, 'interment_search' => 'santos',
+    ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('interments.data', 1)
+        ->where('interments.meta.total', 26)
+        ->where('interments.meta.current_page', 2)
+        ->where('plots.meta.current_page', 1)
+        ->where('interments.links.prev', fn ($url) => str_contains($url, 'interment_search=santos') && str_contains($url, 'tab=interments')));
 });
 
 it('loads verified unassigned Decedents and available assignable Site Plots on create page', function () {
@@ -266,6 +557,26 @@ it('requires leaseholder consent when a different requester creates an interment
         ->and((bool) $serviceRequest?->leaseholder_consent_confirmed)->toBeTrue()
         ->and($serviceRequest?->leaseholder_consent_method)->toBe('verbal_authorization')
         ->and($serviceRequest?->leaseholder_consent_reference)->toBe('APPROVED BY PHONE CALL WITH ADMIN HEAD');
+});
+
+it('records a documented historical burial without inventing dates or authorization', function () {
+    $this->actingAs($user = intermentStaffUser());
+    $site = intermentSite($this->gasan->id, 'CENTRAL');
+    $block = intermentBlock($this->gasan->id, intermentSection($this->gasan->id, $site, 'A'), 'GENERAL');
+    $decedent = intermentVerifiedDecedent($this->gasan->id, 'SANTOS', 'PEDRO');
+    $plot = intermentPlot($this->gasan->id, $site, $block, 'LOT 1', 'available');
+    $data = ['plot_id' => $plot, 'decedent_id' => $decedent];
+    $this->post(route('interments.store'), $data)->assertSessionHasErrors(['interment_date', 'requesting_party_name']);
+    $data['historical'] = true;
+    $this->post(route('interments.store'), $data)->assertSessionHasErrors('historical_source');
+    $this->app['session']->forget('errors');
+    $this->post(route('interments.store'), $data + ['historical_source' => 'Register A p.12', 'historical_requester' => ['name' => 'Maria Santos', 'relationship' => null]])->assertSessionHasNoErrors();
+    $stored = DB::table('cemetery_interments')->where('decedent_id', $decedent)->value('historical_requester');
+    expect(json_decode($stored, true))->toBe(['name' => 'Maria Santos']);
+    $this->assertDatabaseHas('cemetery_interments', ['decedent_id' => $decedent, 'interment_date' => null, 'historical_source' => 'Register A p.12', 'historical_encoded_by' => $user->id]);
+    $this->assertDatabaseCount('cemetery_service_requests', 0);
+    $this->assertDatabaseHas('cemetery_plots', ['id' => $plot, 'status' => 'occupied']);
+    DB::table('cemetery_interments')->where('decedent_id', $decedent)->delete();
 });
 
 it('requires pending-document authorization when a verified decedent has missing documents', function () {
@@ -645,6 +956,36 @@ it('exhumes an active interment and frees a single plot while preserving history
     expect($profile['interment'])->toBeNull()
         ->and($profile['interment_history'][0]['lifecycle_status'])->toBe('exhumed')
         ->and($profile['interment_history'][0]['permit_reference'])->toBe('EXH-2026-001');
+
+    $closure = DB::table('cemetery_service_requests')->where('requestable_id', $interment)->sole();
+    DB::table('cemetery_service_requests')->insert([
+        ...(array) $closure,
+        'id' => (string) Str::ulid(),
+        'request_type' => 'interment',
+        'requesting_party_name' => 'ORIGINAL BURIAL REQUESTER',
+        'created_at' => now()->addSecond(),
+    ]);
+
+    $details = route('cemetery.admin.interments.authorization.show', [$this->gasan->slug, $interment]);
+    $evidence = route('cemetery.admin.interments.authorization.evidence', [$this->gasan->slug, $interment]);
+    $this->getJson($details)->assertOk()
+        ->assertJsonPath('data.request_type', 'Exhumation')
+        ->assertJsonPath('data.requester_name', 'MARIA SANTOS')
+        ->assertJsonPath('data.requester_relationship', 'CHILD')
+        ->assertJsonPath('data.consent_method', 'Written Authorization')
+        ->assertJsonPath('data.consent_confirmed', true)
+        ->assertJsonPath('data.consent_reference', 'SIGNED EXHUMATION LETTER')
+        ->assertJsonPath('data.evidence.url', $evidence);
+    $this->get($evidence)->assertOk()
+        ->assertHeader('Content-Type', 'image/jpeg')
+        ->assertHeader('X-Content-Type-Options', 'nosniff')
+        ->assertHeaderMissing('Content-Disposition');
+    $this->get($evidence.'?download=1')->assertOk()
+        ->assertDownload(DB::table('media')->where('collection_name', 'authorization_evidence')->value('file_name'));
+
+    app()->instance('municipal_id', $this->boac->id);
+    $this->getJson(route('cemetery.admin.interments.authorization.show', [$this->boac->slug, $interment]))->assertNotFound();
+    $this->get(route('cemetery.admin.interments.authorization.evidence', [$this->boac->slug, $interment]))->assertNotFound();
 });
 
 it('transfers an interment out and keeps a shared plot occupied when others remain', function () {
@@ -672,6 +1013,55 @@ it('transfers an interment out and keeps a shared plot occupied when others rema
         ->and(DB::table('cemetery_plots')->where('id', $plot)->value('status'))->toBe('occupied')
         ->and(DB::table('cemetery_interments')->where('plot_id', $plot)->whereNull('ended_at')->whereNull('voided_at')->count())->toBe(1)
         ->and(DB::table('cemetery_service_requests')->where('requestable_id', $firstInterment)->where('request_type', 'transfer_out')->count())->toBe(1);
+
+    $this->getJson(route('cemetery.admin.interments.authorization.show', [$this->gasan->slug, $firstInterment]))
+        ->assertOk()
+        ->assertJsonPath('data.request_type', 'Transfer Out')
+        ->assertJsonPath('data.consent_method', 'Not Applicable')
+        ->assertJsonPath('data.consent_confirmed', null)
+        ->assertJsonPath('data.evidence', null);
+    $this->get(route('cemetery.admin.interments.authorization.evidence', [$this->gasan->slug, $firstInterment]))->assertNotFound();
+});
+
+it('requires document viewing permission for closure authorization and evidence', function () {
+    $this->withMiddleware();
+    $this->withoutMiddleware([SetMunicipalityContext::class, AdminGuardMiddleware::class, HandleInertiaRequests::class]);
+    $permissions = require database_path('migrations/2025_12_16_160234_create_permission_tables.php');
+    $permissions->up();
+
+    try {
+        $staff = intermentStaffUser();
+        $staff->givePermissionTo(Permission::findOrCreate('cemetery.access', 'web'));
+        $this->actingAs($staff);
+
+        $params = [$this->gasan->slug, (string) Str::ulid()];
+        $this->getJson(route('cemetery.admin.interments.authorization.show', $params))->assertForbidden();
+        $this->getJson(route('cemetery.admin.interments.authorization.evidence', $params))->assertForbidden();
+
+        $staff->givePermissionTo(Permission::findOrCreate('cemetery.decedents.documents.view', 'web'));
+        $this->getJson(route('cemetery.admin.interments.authorization.show', $params))->assertNotFound();
+        $this->getJson(route('cemetery.admin.interments.authorization.evidence', $params))->assertNotFound();
+    } finally {
+        $permissions->down();
+    }
+});
+
+it('shows no authorization for a historical closure without a request', function () {
+    $site = intermentSite($this->gasan->id, 'GASAN CENTRAL');
+    $block = intermentBlock($this->gasan->id, intermentSection($this->gasan->id, $site, 'OLD AREA'), 'GENERAL');
+    $decedent = intermentReadyDecedent($this->gasan->id, 'SANTOS', 'ANA');
+    $plot = intermentPlot($this->gasan->id, $site, $block, 'LOT 41', 'available');
+    $legacy = intermentRecord($this->gasan->id, $decedent, $plot, '2026-06-20', [
+        'ended_at' => '2026-06-30',
+        'end_type' => 'exhumed',
+    ]);
+    $this->getJson(route('cemetery.admin.interments.authorization.show', [$this->gasan->slug, $legacy]))
+        ->assertOk()
+        ->assertExactJson(['data' => null]);
+    $this->get(route('cemetery.admin.interments.authorization.evidence', [$this->gasan->slug, $legacy]))->assertNotFound();
+
+    DB::table('cemetery_interments')->where('id', $legacy)->update(['end_type' => 'moved']);
+    $this->getJson(route('cemetery.admin.interments.authorization.show', [$this->gasan->slug, $legacy]))->assertNotFound();
 });
 
 it('requires active leaseholder consent when a different requester closes an interment', function () {
@@ -743,6 +1133,37 @@ it('rejects invalid interment close requests', function () {
         'reason' => 'Try again.',
     ]))->assertSessionHasErrors('interment');
 });
+
+it('allows closing an interment on the recorded burial date but rejects earlier or future dates', function (string $endType) {
+    $site = intermentSite($this->gasan->id, 'GASAN CENTRAL');
+    $block = intermentBlock($this->gasan->id, intermentSection($this->gasan->id, $site, 'FAMILY LOTS'), 'GENERAL');
+    $decedent = intermentReadyDecedent($this->gasan->id, 'SANTOS', 'ANA');
+    $plot = intermentPlot($this->gasan->id, $site, $block, 'LOT 91', 'occupied');
+    $burialDate = today()->subDays(5);
+    $interment = intermentRecord($this->gasan->id, $decedent, $plot, $burialDate->toDateString());
+    $url = route('interments.close', ['interment_id' => $interment]);
+    $payload = closePayload([
+        'end_type' => $endType,
+        'transfer_destination' => $endType === 'transferred_out' ? 'BOAC MUNICIPAL CEMETERY' : null,
+    ]);
+
+    foreach ([$burialDate->copy()->subDay(), today()->addDay()] as $invalidDate) {
+        $this->patch($url, [...$payload, 'ended_date' => $invalidDate->toDateString()])->assertSessionHasErrors('ended_date');
+
+        expect(DB::table('cemetery_interments')->where('id', $interment)->value('ended_at'))->toBeNull()
+            ->and(DB::table('cemetery_plots')->where('id', $plot)->value('status'))->toBe('occupied')
+            ->and(DB::table('cemetery_service_requests')->where('requestable_id', $interment)->count())->toBe(0);
+
+        session()->flush();
+    }
+
+    $this->patch($url, [...$payload, 'ended_date' => $burialDate->toDateString()])->assertSessionHasNoErrors();
+    $closed = DB::table('cemetery_interments')->where('id', $interment)->first();
+
+    expect($closed->ended_at)->toBe($burialDate->toDateTimeString())
+        ->and($closed->end_type)->toBe($endType)
+        ->and(DB::table('cemetery_service_requests')->where('requestable_id', $interment)->count())->toBe(1);
+})->with(['exhumed', 'transferred_out']);
 
 it('voids a wrong active interment and frees the plot for normal reassignment', function () {
     $site = intermentSite($this->gasan->id, 'GASAN CENTRAL');

@@ -1,0 +1,17 @@
+.cemetery-workspace,
+.decedent-workspace {
+    container-type: inline-size;
+    min-width: 0;
+    flex: 1;
+    padding: clamp(12px, 2vw, 28px);
+    background: #f5f6f1;
+    color: #183e37;
+}
+
+.cemetery-workspace-title {
+    margin: 4px 0;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: clamp(27px, 3vw, 40px);
+    font-weight: 500;
+    line-height: 1.1;
+}

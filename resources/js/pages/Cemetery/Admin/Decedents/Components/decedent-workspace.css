@@ -1,0 +1,67 @@
+.decedent-registry-table {
+    display: none;
+}
+
+.decedent-profile-actions :is(button, a) {
+    min-height: 44px;
+}
+
+@container (max-width: 31.99rem) {
+    .decedent-profile-actions > :is(button, a) {
+        width: 100%;
+    }
+}
+
+.decedent-form-fields {
+    display: grid;
+    gap: 16px;
+}
+
+.decedent-form-fields > * {
+    min-width: 0;
+}
+
+.decedent-form input[type='checkbox'] {
+    accent-color: #1c5b50;
+}
+
+@container (min-width: 32rem) {
+    .decedent-form-fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .decedent-form-actions {
+        grid-template-columns: repeat(3, max-content);
+        justify-content: end;
+    }
+}
+
+@container (min-width: 38rem) {
+    .decedent-registry-cards {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 55rem) {
+    .decedent-form-fields--three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .decedent-form-fields--four {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@container (min-width: 64rem) {
+    .decedent-registry-table {
+        display: block;
+    }
+
+    .decedent-registry-cards {
+        display: none;
+    }
+
+    .decedent-form-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(245px, 0.34fr);
+    }
+}

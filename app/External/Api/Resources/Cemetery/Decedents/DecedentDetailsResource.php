@@ -115,6 +115,8 @@ class DecedentDetailsResource extends JsonResource
             'id' => $this->currentInterment->id,
             'type' => $this->currentInterment->type,
             'notes' => $this->currentInterment->notes,
+            'historical_source' => $this->currentInterment->historical_source,
+            'historical_requester' => $this->currentInterment->historical_requester,
             'interment_date' => $this->currentInterment->interment_date?->format('Y-m-d'),
             'move_url' => route('cemetery.admin.interments.move.page', [
                 $municipality->slug,
@@ -187,6 +189,8 @@ class DecedentDetailsResource extends JsonResource
             'type_label' => $interment->type === 'transfer' ? 'Transfer' : 'Initial Interment',
             'lifecycle_status' => $this->historyLifecycleStatus($interment),
             'lifecycle_label' => $this->historyLifecycleLabel($interment),
+            'historical_source' => $interment->historical_source,
+            'historical_requester' => $interment->historical_requester,
             'interment_date' => $interment->interment_date?->format('Y-m-d'),
             'notes' => $interment->notes,
             'ended_at' => $interment->ended_at?->toIso8601String(),

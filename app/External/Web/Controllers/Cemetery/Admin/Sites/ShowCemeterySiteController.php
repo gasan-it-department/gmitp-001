@@ -10,7 +10,7 @@ use App\Core\Cemetery\Actions\Sites\GetCemeterySiteLayoutAction;
 use App\Core\Cemetery\Dto\Plots\PlotListFiltersDto;
 use App\Core\Cemetery\Enums\PlotStatus;
 use App\Core\Cemetery\Enums\PlotTypes;
-use App\External\Api\Request\Cemetery\Plots\ListPlotsRequest;
+use App\External\Api\Request\Cemetery\Sites\ShowCemeterySiteRequest;
 use App\External\Api\Resources\Cemetery\Interments\IntermentListResource;
 use App\External\Api\Resources\Cemetery\PlotListResource;
 use App\External\Api\Resources\Cemetery\Sites\CemeterySectionLayoutResource;
@@ -29,26 +29,31 @@ class ShowCemeterySiteController extends Controller
         private ListSiteIntermentsAction $listSiteInterments,
     ) {}
 
-    public function __invoke(ListPlotsRequest $request, string $municipality, string $cemetery_site_id): Response
+    public function __invoke(ShowCemeterySiteRequest $request, string $municipality, string $cemetery_site_id): Response
     {
         $municipalId = app('municipal_id');
-        $filters = PlotListFiltersDto::fromArray($request->filters());
+        $filters = PlotListFiltersDto::fromArray($request->plotFilters());
+        $intermentFilters = $request->intermentFilters();
         $site = $this->getCemeterySite->execute($municipalId, $cemetery_site_id);
-        $plots = $this->listPlots->execute($municipalId, $site->id, $filters);
-        $counts = $this->getPlotInventoryCounts->execute($municipalId, $site->id);
-        $layout = $this->getCemeterySiteLayout->execute($municipalId, $site->id);
-        $interments = $this->listSiteInterments->execute($municipalId, $site->id);
 
         return Inertia::render('Cemetery/Admin/Site/Workspace/CemeterySiteWorkspace', [
             'municipality' => app('current_municipality'),
             'site' => CemeterySiteResource::make($site)->resolve(),
-            'layout' => CemeterySectionLayoutResource::collection($layout)->resolve(),
-            'interments' => IntermentListResource::collection($interments)->resolve(),
-            'plots' => PlotListResource::collection($plots),
+            'layout' => fn () => CemeterySectionLayoutResource::collection($this->getCemeterySiteLayout->execute($municipalId, $site->id))->resolve(),
+            'interments' => fn () => IntermentListResource::collection($this->listSiteInterments->execute(
+                $municipalId,
+                $site->id,
+                search: $intermentFilters['search'],
+                sectionId: $intermentFilters['section_id'],
+                blockId: $intermentFilters['block_id'],
+                unmappedOnly: $intermentFilters['unmapped_only'],
+            )),
+            'interment_filters' => $intermentFilters,
+            'plots' => fn () => PlotListResource::collection($this->listPlots->execute($municipalId, $site->id, $filters)),
             'filters' => $filters->toArray(),
             'status_options' => PlotStatus::toOptions(),
             'type_options' => PlotTypes::toOptions(),
-            'inventory_counts' => $counts,
+            'inventory_counts' => fn () => $this->getPlotInventoryCounts->execute($municipalId, $site->id),
         ]);
     }
 }

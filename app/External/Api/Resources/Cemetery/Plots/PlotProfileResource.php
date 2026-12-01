@@ -8,6 +8,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class PlotProfileResource extends JsonResource
 {
+    private static function compareNichePart(?string $left, ?string $right): int
+    {
+        // Older apartments can mix padded and unpadded numbers (N010 and N2).
+        return strnatcasecmp(
+            preg_replace('/(?<![0-9])0+(?=[0-9])/', '', $left ?? ''),
+            preg_replace('/(?<![0-9])0+(?=[0-9])/', '', $right ?? ''),
+        );
+    }
+
     public function toArray(Request $request): array
     {
         $intermentsCount = (int) ($this->interments_count ?? $this->interments->count());
@@ -133,7 +142,15 @@ class PlotProfileResource extends JsonResource
                     ]) : null,
                 ];
             })->values(),
-            'child_niches' => $this->slots->map(fn ($slot) => [
+            'child_niches' => $this->slots->sort(fn ($a, $b) => ($a->level <=> $b->level)
+                ?: self::compareNichePart($a->row, $b->row)
+                ?: strcmp((string) $a->row, (string) $b->row)
+                ?: self::compareNichePart($a->position, $b->position)
+                ?: strcmp($a->id, $b->id))->map(fn ($slot) => [
+                'tier_label' => $slot->tierLabel(),
+                'level' => $slot->level,
+                'row' => $slot->row,
+                'position' => $slot->position,
                 'id' => $slot->id,
                 'slot_label' => $slot->slotLabel,
                 'status' => $slot->status?->value,

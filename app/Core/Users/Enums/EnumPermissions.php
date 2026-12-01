@@ -82,6 +82,7 @@ enum EnumPermissions: string
 
     // cemetery
     case CEMETERY_ACCESS = 'cemetery.access';
+    case CEMETERY_MAPS_MANAGE = 'cemetery.maps.manage';
     case CEMETERY_DECEDENTS_VIEW = 'cemetery.decedents.view';
     case CEMETERY_DECEDENTS_MANAGE = 'cemetery.decedents.manage';
     case CEMETERY_DECEDENTS_VERIFY = 'cemetery.decedents.verify';
@@ -154,6 +155,7 @@ enum EnumPermissions: string
             self::USERS_ACCESS => 'User Management',
             self::WEDDING_ACCESS => 'Wedding Management',
             self::CEMETERY_ACCESS => 'Cemetery Management',
+            self::CEMETERY_MAPS_MANAGE => 'Cemetery - Manage Map',
             self::CEMETERY_DECEDENTS_VIEW => 'Cemetery - View Decedents',
             self::CEMETERY_DECEDENTS_MANAGE => 'Cemetery - Manage Decedents',
             self::CEMETERY_DECEDENTS_VERIFY => 'Cemetery - Verify Decedents',
@@ -213,6 +215,7 @@ enum EnumPermissions: string
             self::USERS_ACCESS => EnumPermissionModule::USERS,
             self::WEDDING_ACCESS => EnumPermissionModule::WEDDING,
             self::CEMETERY_ACCESS,
+            self::CEMETERY_MAPS_MANAGE,
             self::CEMETERY_DECEDENTS_VIEW,
             self::CEMETERY_DECEDENTS_MANAGE,
             self::CEMETERY_DECEDENTS_VERIFY,
@@ -242,6 +245,7 @@ enum EnumPermissions: string
     public function dependencies(): array
     {
         return match ($this) {
+            self::CEMETERY_MAPS_MANAGE => [self::CEMETERY_ACCESS->value],
             self::FACILITY_VIEW => [self::FACILITY_ACCESS->value],
             self::FACILITY_MANAGE, self::FACILITY_PUBLISH, self::FACILITY_DELETE => [self::FACILITY_ACCESS->value, self::FACILITY_VIEW->value],
             self::GOODS_DISTRIBUTION_INVENTORY_VIEW => [self::GOODS_DISTRIBUTION_ACCESS->value],

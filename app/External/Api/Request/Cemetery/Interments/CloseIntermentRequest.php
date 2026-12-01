@@ -35,7 +35,7 @@ class CloseIntermentRequest extends FormRequest
     {
         return [
             'end_type' => ['required', new Enum(IntermentEndType::class), 'not_in:'.IntermentEndType::MOVED->value],
-            'ended_date' => ['required', 'date', 'before_or_equal:today'],
+            'ended_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'reason' => ['required', 'string', 'max:255'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'permit_reference' => ['nullable', 'string', 'max:150'],

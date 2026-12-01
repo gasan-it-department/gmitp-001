@@ -30,6 +30,9 @@ class Interment extends Model
         'municipal_id',
         'decedent_id',
         'plot_id',
+        'historical_source',
+        'historical_requester',
+        'historical_encoded_by',
         'previous_interment_id',
         'interment_date',
         'type',
@@ -47,6 +50,7 @@ class Interment extends Model
     ];
 
     protected $casts = [
+        'historical_requester' => 'array',
         'interment_date' => 'date',
         'ended_at' => 'datetime',
         'voided_at' => 'datetime',

@@ -112,7 +112,14 @@ class CreateIntermentRequest extends FormRequest
                         })),
             ],
 
-            'interment_date' => ['required', 'date', 'before_or_equal:today'],
+            'historical' => ['sometimes', 'boolean'],
+            'historical_requester' => [Rule::excludeIf(! $this->boolean('historical')), 'nullable', 'array:name,relationship,contact,address'],
+            'historical_requester.name' => ['nullable', 'string', 'max:255'],
+            'historical_requester.relationship' => ['nullable', 'string', 'max:100'],
+            'historical_requester.contact' => ['nullable', 'string', 'max:100'],
+            'historical_requester.address' => ['nullable', 'string', 'max:500'],
+            'historical_source' => [Rule::excludeIf(! $this->boolean('historical')), 'required', 'string', 'max:1000', 'regex:/\S/'],
+            'interment_date' => [Rule::requiredIf(! $this->boolean('historical')), 'nullable', 'date', 'before_or_equal:today'],
 
             // Event type — defaults to 'initial' at the DTO if omitted.
             // 'transfer' is set by the (future) TransferIntermentAction wrapper.
@@ -124,10 +131,10 @@ class CreateIntermentRequest extends FormRequest
             'pending_document_reference' => ['nullable', 'string', 'max:255'],
             'pending_document_confirmed' => ['nullable', 'boolean'],
 
-            'requesting_party_name' => ['required', 'string', 'max:255'],
+            'requesting_party_name' => [Rule::requiredIf(! $this->boolean('historical')), 'nullable', 'string', 'max:255'],
             'requesting_party_contact' => ['nullable', 'string', 'max:100'],
             'requesting_party_address' => ['nullable', 'string', 'max:500'],
-            'requesting_party_relationship' => ['required', 'string', 'max:100'],
+            'requesting_party_relationship' => [Rule::requiredIf(! $this->boolean('historical')), 'nullable', 'string', 'max:100'],
             'requester_is_leaseholder' => ['nullable', 'boolean'],
             'leaseholder_consent_confirmed' => ['nullable', 'boolean'],
             'leaseholder_consent_method' => ['nullable', Rule::enum(CemeteryServiceRequestConsentMethod::class)],
@@ -150,7 +157,7 @@ class CreateIntermentRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
-            if ($validator->errors()->isNotEmpty()) {
+            if ($validator->errors()->isNotEmpty() || $this->boolean('historical')) {
                 return;
             }
 

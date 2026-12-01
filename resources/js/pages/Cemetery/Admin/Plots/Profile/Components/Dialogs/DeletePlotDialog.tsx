@@ -7,6 +7,7 @@ import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { useForm } from '@inertiajs/react';
 import { AlertTriangle, Loader2, Trash2 } from 'lucide-react';
 import { FormEvent, useState } from 'react';
+import { profileDialog } from '../Helpers';
 
 export function DeletePlotDialog({
     municipality,
@@ -49,12 +50,17 @@ export function DeletePlotDialog({
     return (
         <Dialog open={open} onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : close())}>
             {externalOpen === undefined && (
-                <Button type="button" variant="outline" onClick={() => setOpen(true)} className="w-full justify-start text-left font-normal text-red-600 hover:text-red-700 hover:bg-red-50">
+                <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setOpen(true)}
+                    className="w-full justify-start text-left font-normal text-red-600 hover:bg-red-50 hover:text-red-700"
+                >
                     <Trash2 size={16} className="mr-2" />
                     {isApartment ? 'Delete Apartment' : isChildSlot ? 'Delete Slot' : 'Delete Plot'}
                 </Button>
             )}
-            <DialogContent>
+            <DialogContent className={profileDialog}>
                 <form onSubmit={submit}>
                     <DialogHeader>
                         <DialogTitle>{isApartment ? 'Delete Apartment?' : isChildSlot ? 'Delete Slot?' : 'Delete Plot?'}</DialogTitle>

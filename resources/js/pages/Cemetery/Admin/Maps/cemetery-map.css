@@ -1,0 +1,443 @@
+.cemetery-map-workspace {
+    --map-border: #dce2da;
+    --map-ink: #183e37;
+    --map-muted: #52665c;
+    container-type: inline-size;
+    min-height: 100%;
+    padding: clamp(12px, 2vw, 28px);
+    color: var(--map-ink);
+    background: #f5f6f1;
+}
+
+.cemetery-map-heading {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.cemetery-map-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    color: var(--map-muted);
+    font-size: 13px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.cemetery-map-back:hover {
+    color: var(--map-ink);
+}
+
+.cemetery-map-heading h1 {
+    overflow-wrap: anywhere;
+    font-family: Georgia, serif;
+    font-size: clamp(27px, 3vw, 40px);
+    font-weight: 500;
+    line-height: 1.1;
+}
+
+.cemetery-map-heading p {
+    color: var(--map-muted);
+    font-size: 13px;
+}
+
+.cemetery-map-notice {
+    margin-bottom: 16px;
+    padding: 10px 14px;
+    border: 1px solid #e5d4a8;
+    border-radius: 8px;
+    background: #fff9e9;
+    color: #76571b;
+    font-size: 12px;
+}
+
+.cemetery-map-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-block: 12px;
+}
+
+.cemetery-map-toolbar .cemetery-map-button {
+    min-height: 44px;
+}
+
+.cemetery-map-modes,
+.cemetery-map-view-actions {
+    display: inline-flex;
+}
+
+.cemetery-map-modes .cemetery-map-button:not(:only-child):first-child {
+    border-radius: 7px 0 0 7px;
+}
+
+.cemetery-map-modes .cemetery-map-button:not(:only-child):last-child {
+    border-radius: 0 7px 7px 0;
+    margin-left: -1px;
+}
+
+.cemetery-map-modes [aria-pressed='true'] {
+    background: #1c5b50;
+    color: white;
+}
+
+.cemetery-map-view-actions {
+    margin-inline-start: auto;
+    gap: 8px;
+}
+
+@container (max-width: 420px) {
+    .cemetery-map-view-actions {
+        width: 100%;
+        margin-inline-start: 0;
+    }
+}
+
+.cemetery-map-layers {
+    display: grid;
+    gap: 16px;
+    padding: clamp(12px, 2vw, 20px);
+    border: 1px solid var(--map-border);
+    border-radius: 12px;
+    background: white;
+    font-size: 13px;
+}
+
+.cemetery-map-layer-group {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    min-width: 0;
+}
+
+.cemetery-map-layer-group + .cemetery-map-layer-group {
+    border-top: 1px solid var(--map-border);
+    padding-top: 16px;
+}
+
+.cemetery-map-layer-group h2,
+.cemetery-map-background-field {
+    font-weight: 600;
+}
+
+.cemetery-map-layer-group p,
+.cemetery-map-layer-option small {
+    color: var(--map-muted);
+}
+
+.cemetery-map-background-field {
+    display: grid;
+    gap: 6px;
+}
+
+.cemetery-map-background-field select {
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: 10px;
+    border: 1px solid var(--map-border);
+    border-radius: 8px;
+    background: white;
+}
+
+.cemetery-map-layer-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+    gap: 8px;
+}
+
+.cemetery-map-layer-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid var(--map-border);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.cemetery-map-layer-option:has(input:checked) {
+    border-color: #8db6a8;
+    background: #edf6f1;
+}
+
+.cemetery-map-layer-option:focus-within {
+    outline: 2px solid #1c5b50;
+    outline-offset: 2px;
+}
+
+.cemetery-map-layer-option input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    accent-color: #1c5b50;
+}
+
+.cemetery-map-layer-option small {
+    display: block;
+}
+
+@container (min-width: 690px) {
+    .cemetery-map-layers {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    }
+
+    .cemetery-map-layer-group + .cemetery-map-layer-group {
+        border-top: 0;
+        border-left: 1px solid var(--map-border);
+        padding-top: 0;
+        padding-left: 16px;
+    }
+}
+
+.cemetery-map-layout {
+    display: grid;
+    grid-template-columns: 310px minmax(0, 1fr);
+    grid-template-areas: 'tools map';
+    gap: 16px;
+    margin-top: 12px;
+    height: max(540px, calc(100dvh - 255px));
+}
+
+.cemetery-map-tools,
+.cemetery-map-panel {
+    min-width: 0;
+    border: 1px solid var(--map-border);
+    border-radius: 12px;
+    background: white;
+}
+
+.cemetery-map-tools {
+    grid-area: tools;
+    overflow: auto;
+    padding: 16px;
+    font-size: 13px;
+}
+
+.cemetery-map-section + .cemetery-map-section,
+.cemetery-map-selection + .cemetery-map-section {
+    border-top: 1px solid #e5ebe5;
+    margin-top: 16px;
+    padding-top: 14px;
+}
+
+.cemetery-map-tools h2,
+.cemetery-map-tools summary,
+.cemetery-map-tools label {
+    font-weight: 600;
+}
+
+.cemetery-map-tools summary {
+    cursor: pointer;
+}
+
+.cemetery-map-tools p {
+    margin: 6px 0;
+    color: var(--map-muted);
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.cemetery-map-tools :is(input:not([type='checkbox']), select, textarea) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin-top: 5px;
+    padding: 8px;
+    border: 1px solid #d6dfd9;
+    border-radius: 6px;
+    background: white;
+    color: var(--map-ink);
+    font-size: 12px;
+}
+
+.cemetery-map-tools input[type='checkbox'] {
+    accent-color: #1c5b50;
+}
+
+.cemetery-map-button,
+.cemetery-map-tools button {
+    border: 1px solid var(--map-border);
+    border-radius: 7px;
+    padding: 7px 10px;
+    background: white;
+    color: var(--map-ink);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.cemetery-map-tools button.bg-blue-700 {
+    border-color: #1c5b50;
+    background: #1c5b50;
+    color: white;
+}
+
+.cemetery-map-button:hover,
+.cemetery-map-tools button:not(:disabled):hover {
+    border-color: #748178;
+}
+
+.cemetery-map-tools button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.cemetery-map-results {
+    max-height: 220px;
+    overflow: auto;
+}
+
+.cemetery-map-tools .cemetery-map-result {
+    display: block;
+    width: 100%;
+    margin-top: 6px;
+    background: #fafbf7;
+    text-align: left;
+}
+
+.cemetery-map-selection {
+    border-left: 3px solid #2563eb;
+    margin-top: 12px;
+    padding: 6px 10px;
+    background: #f0f3fa;
+}
+
+.cemetery-map-panel {
+    grid-area: map;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.cemetery-map-panel > header,
+.cemetery-map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    padding: 12px 16px;
+    font-size: 12px;
+}
+
+.cemetery-map-capture {
+    display: grid;
+    gap: 6px;
+    padding: 12px 16px;
+    border-block: 1px solid var(--map-border);
+    background: #edf4ef;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+}
+
+.cemetery-map-capture h2 {
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.cemetery-map-capture p {
+    color: var(--map-muted);
+}
+
+.cemetery-map-capture input[type='checkbox'] {
+    accent-color: #1c5b50;
+}
+
+.cemetery-map-capture .cemetery-map-capture-save {
+    border-color: #1c5b50;
+    background: #1c5b50;
+    color: white;
+}
+
+.cemetery-map-capture button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.cemetery-capture-pin {
+    border: 2px solid white;
+    border-radius: 50%;
+    background: #dc2626;
+    box-shadow: 0 0 0 1px #991b1b;
+}
+
+.cemetery-map-canvas {
+    flex: 1;
+    min-height: 320px;
+}
+
+.cemetery-map-canvas .leaflet-container {
+    background: #fafbf7;
+}
+
+.cemetery-map-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.cemetery-map-legend i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.cemetery-map-panel > header span,
+.cemetery-map-coordinates {
+    color: var(--map-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+@container (min-width: 761px) {
+    .cemetery-map-layout--capturing {
+        height: max(700px, calc(100dvh - 255px));
+    }
+}
+
+.map-panel-toggle {
+    display: none;
+}
+@container (max-width: 850px) {
+    .map-panel-toggle {
+        display: block;
+        grid-area: toggle;
+    }
+    .map-task-body {
+        grid-area: body;
+    }
+    .map-task-collapsed {
+        display: none;
+    }
+    .cemetery-map-tools:has(.map-task-collapsed) > .cemetery-map-results {
+        display: none;
+    }
+    .cemetery-map-tools > form {
+        grid-area: search;
+    }
+    .cemetery-map-tools > .cemetery-map-results {
+        grid-area: results;
+    }
+    .cemetery-map-tools > :is(form, .map-task-body, .cemetery-map-results) {
+        background: white;
+        padding: 8px 12px;
+    }
+
+    .cemetery-map-layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: 'search' 'map' 'toggle' 'results' 'body';
+        height: auto;
+    }
+
+    .cemetery-map-panel {
+        min-height: clamp(420px, 60dvh, 600px);
+    }
+
+    .cemetery-map-tools {
+        display: contents;
+    }
+}

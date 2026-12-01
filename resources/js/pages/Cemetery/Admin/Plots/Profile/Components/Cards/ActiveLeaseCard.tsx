@@ -2,7 +2,7 @@ import { CemeterySiteListItem, PlotProfile as PlotProfileType } from '@/Core/Typ
 import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { Users } from 'lucide-react';
 import { PlotLeaseDialog } from '../Dialogs/PlotLeaseDialog';
-import { Detail, EmptyState, formatCurrency, formatDate } from '../Helpers';
+import { Detail, EmptyState, formatCurrency, formatDate, profileCard, profileCardTitle } from '../Helpers';
 
 export function ActiveLeaseCard({
     plot,
@@ -16,10 +16,10 @@ export function ActiveLeaseCard({
     canManageLease: boolean;
 }) {
     return (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <section className={profileCard}>
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 className="text-lg font-semibold text-slate-900">Active Lease / Responsible Person</h2>
+                    <h2 className={profileCardTitle}>Active Lease / Responsible Person</h2>
                     <p className="text-sm text-slate-500">Plot-level leaseholder and manual payment information for this physical place.</p>
                 </div>
                 {canManageLease && <PlotLeaseDialog municipality={municipality} site={site} plot={plot} />}
@@ -28,7 +28,7 @@ export function ActiveLeaseCard({
             {!plot.active_lease ? (
                 <EmptyState icon={<Users size={20} />} text="No active lease is recorded for this plot yet." />
             ) : (
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-3 @md:grid-cols-2">
                     <Detail label="Leaseholder" value={plot.active_lease.leaseholder_name} />
                     <Detail label="Relationship" value={plot.active_lease.leaseholder_relationship} />
                     <Detail label="Contact" value={plot.active_lease.leaseholder_contact} />
@@ -37,7 +37,7 @@ export function ActiveLeaseCard({
                     <Detail label="Lease End" value={formatDate(plot.active_lease.lease_end)} />
                     <Detail label="Amount Paid" value={formatCurrency(plot.active_lease.amount_paid)} />
                     <Detail label="OR Number" value={plot.active_lease.or_number} />
-                    <div className="sm:col-span-2">
+                    <div className="@md:col-span-2">
                         <Detail label="Notes" value={plot.active_lease.notes} />
                     </div>
                 </div>

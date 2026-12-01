@@ -16,9 +16,9 @@ import AdminEmptyListItem from '@/pages/Utility/AdminEmptyListItem';
 import LoadingDialog from '@/pages/Utility/LoadingDialog';
 import PaginationView from '@/pages/Utility/PaginationView';
 import cemetery from '@/routes/cemetery';
-import { router } from '@inertiajs/react';
-import { EyeIcon } from 'lucide-react';
+import { Link, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
+import { openRecordFromRow } from '../../../Components/openRecordFromRow';
 import DecedentsTableHeader from './DecedentsTableHeader';
 
 interface Props {
@@ -56,21 +56,11 @@ export function DecedentsTable({
 }: Props) {
     const decedentList = decedents.data;
     const { currentMunicipality } = useMunicipality();
+    const profileUrl = (id: string) => cemetery.admin.decedents.profile.page.url([currentMunicipality.slug, id]);
 
     const [isLoading, setIsLoading] = useState(false);
-    const [currentPage, setCurrentPage] = useState(1);
-    const [lastPage, setLastPage] = useState(1);
-    const [perPage, setPerPage] = useState(10);
-    const [totalItems, setTotalItems] = useState(0);
-    const meta = decedents.meta;
+    const { current_page: currentPage, last_page: lastPage, per_page: perPage, total: totalItems } = decedents.meta;
     const [showScrollTop, setShowScrollTop] = useState(false);
-
-    useEffect(() => {
-        setCurrentPage(meta.current_page);
-        setLastPage(meta.last_page);
-        setPerPage(meta.per_page);
-        setTotalItems(meta.total);
-    }, [decedents.meta]);
 
     useEffect(() => {
         const handleScroll = () => {
@@ -138,8 +128,52 @@ export function DecedentsTable({
                 onClear={clearFilters}
             />
 
-            {/* TABLE */}
-            <div className="rounded-lg border bg-white">
+            <div className="decedent-registry-cards grid gap-3" aria-label="Decedent records">
+                {decedentList.length === 0 ? (
+                    <section className="col-span-full rounded-xl border border-[#dce2da] bg-white p-6 text-center">
+                        <h2 className="font-semibold">No matching decedent records</h2>
+                        <p className="mt-1 text-sm text-[#52665c]">Try changing the filters or register a new decedent.</p>
+                    </section>
+                ) : (
+                    decedentList.map((item) => (
+                        <article
+                            key={item.id}
+                            className="flex min-w-0 cursor-pointer flex-col rounded-xl border border-[#dce2da] bg-white p-4 transition-colors focus-within:bg-[#edf4ef] hover:bg-[#edf4ef]"
+                            onClick={(event) => openRecordFromRow(event, profileUrl(item.id))}
+                        >
+                            <header>
+                                <p className="text-xs font-semibold tracking-wide text-[#52665c] uppercase">{item.vital_record_label}</p>
+                                <h2 className="mt-1 text-base font-semibold wrap-anywhere">
+                                    <Link href={profileUrl(item.id)} className="text-[#1c5b50] hover:underline focus-visible:underline">
+                                        {item.full_name}
+                                    </Link>
+                                </h2>
+                                <p className="mt-1 text-xs text-[#52665c] capitalize">
+                                    {item.identity_status} / {item.life_stage ?? 'age unknown'}
+                                </p>
+                            </header>
+                            <div className="mt-3">
+                                <StatusBadges item={item} />
+                            </div>
+                            <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[#e5ebe5] pt-3 text-sm">
+                                <div className="min-w-0">
+                                    <dt className="text-xs text-[#52665c]">Registry No.</dt>
+                                    <dd className="mt-0.5 font-mono wrap-anywhere">{item.registry_number || 'Not recorded'}</dd>
+                                </div>
+                                <div className="min-w-0">
+                                    <dt className="text-xs text-[#52665c]">Date of Death</dt>
+                                    <dd className="mt-0.5 wrap-anywhere">{item.date_of_death || 'Not recorded'}</dd>
+                                </div>
+                                <div className="col-span-full min-w-0">
+                                    <dt className="text-xs text-[#52665c]">Plot</dt>
+                                    <dd className="mt-0.5 wrap-anywhere">{item.plot_label || 'Not assigned'}</dd>
+                                </div>
+                            </dl>
+                        </article>
+                    ))
+                )}
+            </div>
+            <div className="decedent-registry-table rounded-xl border border-[#dce2da] bg-white">
                 <div className="overflow-x-auto">
                     <Table className="min-w-full">
                         <TableHeader className="bg-slate-50/70">
@@ -151,56 +185,46 @@ export function DecedentsTable({
                                 <TableHead className="text-[12px] font-bold">Date of Death</TableHead>
                                 <TableHead className="text-[12px] font-bold">Plot</TableHead>
                                 <TableHead className="text-[12px] font-bold">Status</TableHead>
-                                <TableHead className="text-center text-[12px] font-bold">Actions</TableHead>
                             </TableRow>
                         </TableHeader>
 
                         <TableBody>
                             {decedentList.length === 0 ? (
-                                <AdminEmptyListItem colSpan={8} title="No Decedents yet." message="Decedent records will appear here." />
+                                <AdminEmptyListItem
+                                    colSpan={7}
+                                    title="No matching decedent records"
+                                    message="Try changing the filters or register a new decedent."
+                                />
                             ) : (
                                 decedentList.map((item, index) => (
-                                    <TableRow key={item.id} className="transition-colors hover:bg-gray-50">
+                                    <TableRow
+                                        key={item.id}
+                                        className="cursor-pointer transition-colors focus-within:bg-[#edf4ef] hover:bg-[#edf4ef]"
+                                        onClick={(event) => openRecordFromRow(event, profileUrl(item.id))}
+                                    >
                                         <TableCell className="text-center text-[13px] font-medium whitespace-nowrap">
                                             {index + 1 + (currentPage - 1) * perPage}
                                         </TableCell>
-                                        <TableCell className="truncate text-[13px] font-medium whitespace-nowrap">{item.full_name}</TableCell>
+                                        <TableCell className="max-w-72 min-w-40 text-[13px] font-medium wrap-anywhere whitespace-normal">
+                                            <Link href={profileUrl(item.id)} className="text-[#1c5b50] hover:underline focus-visible:underline">
+                                                {item.full_name}
+                                            </Link>
+                                        </TableCell>
                                         <TableCell className="text-[12px] whitespace-nowrap">
                                             <span className="block">{item.vital_record_label}</span>
                                             <span className="text-[10px] text-slate-400 uppercase">
                                                 {item.identity_status} · {item.life_stage ?? 'age unknown'}
                                             </span>
                                         </TableCell>
-                                        <TableCell className="font-mono text-[12px] whitespace-nowrap">{item.registry_number}</TableCell>
-                                        <TableCell className="text-[12px] whitespace-nowrap">{item.date_of_death}</TableCell>
-                                        <TableCell className="text-[12px] whitespace-nowrap">{item.plot_label ?? '—'}</TableCell>
-                                        <TableCell className="text-[12px]">
-                                            <div className="space-y-1">
-                                                <span
-                                                    className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${item.registration_status_tone === 'emerald' ? 'bg-emerald-50 text-emerald-700' : item.registration_status_tone === 'amber' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-700'}`}
-                                                >
-                                                    {item.registration_status_label}
-                                                </span>
-                                                <span
-                                                    className={`block w-fit rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ring-inset ${STATUS_PILL[item.interment_status]}`}
-                                                >
-                                                    {STATUS_LABEL[item.interment_status]}
-                                                </span>
-                                            </div>
+                                        <TableCell className="max-w-40 font-mono text-[12px] wrap-anywhere whitespace-normal">
+                                            {item.registry_number}
                                         </TableCell>
-                                        <TableCell className="">
-                                            <div className="flex justify-center gap-2">
-                                                <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    onClick={() => {
-                                                        router.visit(cemetery.admin.decedents.profile.page.url([currentMunicipality.slug, item.id]));
-                                                    }}
-                                                    className="border-green-200 text-green-600 hover:bg-green-50"
-                                                >
-                                                    <EyeIcon size={14} />
-                                                </Button>
-                                            </div>
+                                        <TableCell className="text-[12px] whitespace-nowrap">{item.date_of_death}</TableCell>
+                                        <TableCell className="max-w-48 text-[12px] wrap-anywhere whitespace-normal">
+                                            {item.plot_label ?? '—'}
+                                        </TableCell>
+                                        <TableCell className="text-[12px]">
+                                            <StatusBadges item={item} stacked />
                                         </TableCell>
                                     </TableRow>
                                 ))
@@ -234,6 +258,23 @@ export function DecedentsTable({
                     ↑
                 </Button>
             )}
+        </div>
+    );
+}
+
+function StatusBadges({ item, stacked = false }: { item: DecedentListItem; stacked?: boolean }) {
+    const registrationTone =
+        item.registration_status_tone === 'emerald'
+            ? 'bg-emerald-50 text-emerald-700'
+            : item.registration_status_tone === 'amber'
+              ? 'bg-amber-50 text-amber-700'
+              : 'bg-slate-100 text-slate-700';
+    return (
+        <div className={stacked ? 'flex flex-col items-start gap-1' : 'flex flex-wrap gap-1.5'}>
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${registrationTone}`}>{item.registration_status_label}</span>
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_PILL[item.interment_status]}`}>
+                {STATUS_LABEL[item.interment_status]}
+            </span>
         </div>
     );
 }

@@ -43,6 +43,10 @@ class RecordIntermentAction
             $this->assertDecedentHasNoActiveInterment($dto);
             $this->assertDecedentHasNoFinalOutcome($dto);
 
+            $historical = $dto->historicalSource !== null;
+            if ($historical && !auth()->id()) {
+                throw ValidationException::withMessages(['historical_source' => 'An authenticated encoder is required.']);
+            }
             $readiness = $this->getIntermentReadiness->execute($decedent);
             if (! $readiness['registration_verified']) {
                 throw ValidationException::withMessages([
@@ -50,7 +54,7 @@ class RecordIntermentAction
                 ]);
             }
 
-            if (! $readiness['document_complete']) {
+            if (! $historical && ! $readiness['document_complete']) {
                 $this->assertPendingDocumentAuthorization($dto);
             }
 
@@ -59,6 +63,9 @@ class RecordIntermentAction
                 'municipal_id' => $dto->municipalId,
                 'decedent_id' => $dto->decedentId,
                 'plot_id' => $plot->id,
+                'historical_source' => $dto->historicalSource,
+                'historical_requester' => $dto->historicalRequester,
+                'historical_encoded_by' => $historical ? auth()->id() : null,
                 'interment_date' => $dto->intermentDate,
                 'type' => $dto->type,
                 'notes' => $dto->notes,
@@ -67,7 +74,7 @@ class RecordIntermentAction
             $plot->status = PlotStatus::OCCUPIED;
             $plot->save();
 
-            if (! $readiness['document_complete']) {
+            if (! $historical && ! $readiness['document_complete']) {
                 IntermentReadinessOverride::create([
                     'id' => $this->idGenerator->generate(),
                     'municipal_id' => $dto->municipalId,
@@ -82,7 +89,9 @@ class RecordIntermentAction
                 ]);
             }
 
-            $this->storeCemeteryServiceRequest->executeForInterment($interment, $plot, $dto);
+            if (! $historical) {
+                $this->storeCemeteryServiceRequest->executeForInterment($interment, $plot, $dto);
+            }
 
             return $interment;
         });

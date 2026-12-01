@@ -1,5 +1,4 @@
 // ─── Shared ──────────────────────────────────────────────────────────────
-
 export type PlotStatusValue = 'available' | 'occupied' | 'maintenance';
 export type PlotTypeValue = 'lawn_lot' | 'apartment_niche' | 'bone_ossuary' | 'mausoleum';
 export type PlotOccupancyModeValue = 'single' | 'shared' | 'slotted';
@@ -260,6 +259,8 @@ export interface DecedentProfile {
         type: IntermentTypeValue;
         notes: string | null;
         interment_date: string | null;
+        historical_requester: Partial<Record<'name' | 'relationship' | 'contact' | 'address', string>> | null;
+        historical_source: string | null;
         move_url: string;
         can_reverse_move: boolean;
         reverse_move_url: string;
@@ -287,6 +288,8 @@ export interface DecedentProfile {
         type_label: string;
         lifecycle_status: 'active' | 'ended' | 'voided' | IntermentEndTypeValue;
         lifecycle_label: string;
+        historical_requester: Partial<Record<'name' | 'relationship' | 'contact' | 'address', string>> | null;
+        historical_source: string | null;
         interment_date: string | null;
         notes: string | null;
         ended_at: string | null;
@@ -438,6 +441,10 @@ export interface PlotProfileIntermentHistoryItem {
 }
 
 export interface PlotProfileChildNiche {
+    level: number | null;
+    tier_label: string | null;
+    row: string | null;
+    position: string | null;
     id: string;
     slot_label: string;
     status: PlotStatusValue | null;
@@ -585,6 +592,9 @@ export type CreateIntermentForm = {
 };
 
 export type CreateSiteIntermentForm = CreateIntermentForm & {
+    historical: boolean;
+    historical_source: string;
+    historical_requester: Record<'name' | 'relationship' | 'contact' | 'address', string>;
     cemetery_site_id: string;
 };
 
@@ -602,6 +612,13 @@ export interface ReadyDecedentOption {
     document_complete: boolean;
     pending_documents: boolean;
     missing_documents: { type: DecedentDocumentTypeValue; label: string }[];
+}
+
+export interface IntermentListFilters {
+    search: string | null;
+    section_id: string | null;
+    block_id: string | null;
+    unmapped_only: boolean;
 }
 
 export interface IntermentListItem {
@@ -672,7 +689,7 @@ export type VoidIntermentForm = {
 
 export type CloseIntermentForm = {
     _method?: 'patch';
-    end_type: Exclude<IntermentEndTypeValue, 'moved'>;
+    end_type: Exclude<IntermentEndTypeValue, 'moved'> | '';
     ended_date: string;
     reason: string;
     notes: string;

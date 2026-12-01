@@ -1,4 +1,3 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
     CemeteryReportFilterOptions,
     PlotInventoryReportFilters,
@@ -15,7 +14,7 @@ import { PaginatedResponse } from '@/Core/Types/Utility/pagination';
 import AppLayout from '@/layouts/App/AppLayout';
 import { Head } from '@inertiajs/react';
 import { useState } from 'react';
-import { exportUrl, FilterPanel, formatBlank, ReportHeader, ReportPagination, ReportSelect, SummaryCards, visitReport } from './Components';
+import { exportUrl, FilterPanel, formatBlank, ReportHeader, ReportResults, ReportSelect, SummaryCards, visitReport } from './Components';
 
 interface Props {
     municipality: MunicipalityType;
@@ -47,12 +46,12 @@ export default function Plots({
     return (
         <AppLayout>
             <Head title="Plot Inventory Report" />
-            <div className="m-6 space-y-6">
+            <div className="cemetery-workspace space-y-4 sm:space-y-6">
                 <ReportHeader
                     title="Plot Inventory Report"
                     description="Review plot type, status, capacity, active occupancy, and area by cemetery location."
                     backHref={`/${municipality.slug}/cemetery/admin/reports`}
-                    exportHref={exportUrl(exportPath, form)}
+                    exportHref={exportUrl(exportPath, filters)}
                 />
 
                 <SummaryCards
@@ -113,49 +112,24 @@ export default function Plots({
                     />
                 </FilterPanel>
 
-                <div className="rounded-lg border bg-white">
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Plot</TableHead>
-                                <TableHead>Location</TableHead>
-                                <TableHead>Type</TableHead>
-                                <TableHead>Status</TableHead>
-                                <TableHead>Occupancy</TableHead>
-                                <TableHead>Capacity</TableHead>
-                                <TableHead>Remaining</TableHead>
-                                <TableHead>Area</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {rows.data.map((row) => (
-                                <TableRow key={row.plot_id}>
-                                    <TableCell className="font-medium">{row.plot_label}</TableCell>
-                                    <TableCell className="text-sm text-slate-600">
-                                        {[row.site_name, row.section_name, row.block_name].filter(Boolean).join(' / ')}
-                                    </TableCell>
-                                    <TableCell>{formatBlank(row.type_label)}</TableCell>
-                                    <TableCell>{formatBlank(row.status_label)}</TableCell>
-                                    <TableCell>{formatBlank(row.occupancy_mode_label)}</TableCell>
-                                    <TableCell>
-                                        {row.active_interments_count} / {row.capacity}
-                                    </TableCell>
-                                    <TableCell>{row.remaining_capacity}</TableCell>
-                                    <TableCell>{row.area_sqm ? `${row.area_sqm} sqm` : '-'}</TableCell>
-                                </TableRow>
-                            ))}
-                            {rows.data.length === 0 && (
-                                <TableRow>
-                                    <TableCell colSpan={8} className="py-10 text-center text-slate-500">
-                                        No plot inventory records match the current filters.
-                                    </TableCell>
-                                </TableRow>
-                            )}
-                        </TableBody>
-                    </Table>
-                </div>
-
-                <ReportPagination rows={rows} />
+                <ReportResults
+                    rows={rows}
+                    rowKey={(row) => row.plot_id}
+                    emptyMessage="No plot inventory records match the current filters."
+                    columns={[
+                        { label: 'Plot', render: (row) => row.plot_label },
+                        {
+                            label: 'Location',
+                            render: (row) => formatBlank([row.site_name, row.section_name, row.block_name].filter(Boolean).join(' / ')),
+                        },
+                        { label: 'Type', render: (row) => formatBlank(row.type_label) },
+                        { label: 'Status', render: (row) => formatBlank(row.status_label) },
+                        { label: 'Occupancy', render: (row) => formatBlank(row.occupancy_mode_label) },
+                        { label: 'Capacity', render: (row) => `${row.active_interments_count} / ${row.capacity}` },
+                        { label: 'Remaining', render: (row) => row.remaining_capacity },
+                        { label: 'Area', render: (row) => (row.area_sqm ? `${row.area_sqm} sqm` : '-') },
+                    ]}
+                />
             </div>
         </AppLayout>
     );

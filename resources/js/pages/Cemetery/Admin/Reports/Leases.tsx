@@ -1,21 +1,10 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { CemeteryReportFilterOptions, LeaseReportFilters, LeaseReportRow, LeaseReportStateValue, SelectOption } from '@/Core/Types/Cemetery/cemetery';
 import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { PaginatedResponse } from '@/Core/Types/Utility/pagination';
 import AppLayout from '@/layouts/App/AppLayout';
 import { Head } from '@inertiajs/react';
 import { useState } from 'react';
-import {
-    exportUrl,
-    FilterPanel,
-    formatBlank,
-    ReportHeader,
-    ReportInput,
-    ReportPagination,
-    ReportSelect,
-    SummaryCards,
-    visitReport,
-} from './Components';
+import { exportUrl, FilterPanel, formatBlank, ReportHeader, ReportInput, ReportResults, ReportSelect, SummaryCards, visitReport } from './Components';
 
 interface Props {
     municipality: MunicipalityType;
@@ -34,12 +23,12 @@ export default function Leases({ municipality, rows, summary, filters, filter_op
     return (
         <AppLayout>
             <Head title="Lease Expiry Report" />
-            <div className="m-6 space-y-6">
+            <div className="cemetery-workspace space-y-4 sm:space-y-6">
                 <ReportHeader
                     title="Lease Expiry Report"
                     description="Track expired leases, upcoming expirations, and occupied plots without an active responsible person."
                     backHref={`/${municipality.slug}/cemetery/admin/reports`}
-                    exportHref={exportUrl(exportPath, form)}
+                    exportHref={exportUrl(exportPath, filters)}
                 />
 
                 <SummaryCards
@@ -101,47 +90,27 @@ export default function Leases({ municipality, rows, summary, filters, filter_op
                     />
                 </FilterPanel>
 
-                <div className="rounded-lg border bg-white">
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead>Plot</TableHead>
-                                <TableHead>Location</TableHead>
-                                <TableHead>State</TableHead>
-                                <TableHead>Leaseholder</TableHead>
-                                <TableHead>Lease End</TableHead>
-                                <TableHead>Days</TableHead>
-                                <TableHead>OR / Amount</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {rows.data.map((row) => (
-                                <TableRow key={`${row.plot_id}-${row.lease_state}`}>
-                                    <TableCell className="font-medium">{row.plot_label}</TableCell>
-                                    <TableCell className="text-sm text-slate-600">
-                                        {[row.site_name, row.section_name, row.block_name].filter(Boolean).join(' / ')}
-                                    </TableCell>
-                                    <TableCell>{row.lease_state_label}</TableCell>
-                                    <TableCell>{formatBlank(row.leaseholder_name)}</TableCell>
-                                    <TableCell>{formatBlank(row.lease_end)}</TableCell>
-                                    <TableCell>{row.days_label}</TableCell>
-                                    <TableCell>
-                                        {formatBlank(row.or_number)} {row.amount_paid ? ` / ${row.amount_paid}` : ''}
-                                    </TableCell>
-                                </TableRow>
-                            ))}
-                            {rows.data.length === 0 && (
-                                <TableRow>
-                                    <TableCell colSpan={7} className="py-10 text-center text-slate-500">
-                                        No lease records match the current filters.
-                                    </TableCell>
-                                </TableRow>
-                            )}
-                        </TableBody>
-                    </Table>
-                </div>
-
-                <ReportPagination rows={rows} />
+                <ReportResults
+                    rows={rows}
+                    rowKey={(row) => `${row.plot_id}-${row.lease_state}`}
+                    emptyMessage="No lease records match the current filters."
+                    columns={[
+                        { label: 'Plot', render: (row) => row.plot_label },
+                        {
+                            label: 'Location',
+                            render: (row) => formatBlank([row.site_name, row.section_name, row.block_name].filter(Boolean).join(' / ')),
+                        },
+                        { label: 'State', render: (row) => row.lease_state_label },
+                        { label: 'Leaseholder', render: (row) => formatBlank(row.leaseholder_name) },
+                        { label: 'Lease End', render: (row) => formatBlank(row.lease_end) },
+                        { label: 'Days', render: (row) => row.days_label },
+                        {
+                            label: 'OR / Amount',
+                            render: (row) =>
+                                formatBlank([row.or_number, row.amount_paid].filter((value) => value != null && value !== '').join(' / ')),
+                        },
+                    ]}
+                />
             </div>
         </AppLayout>
     );

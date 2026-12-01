@@ -6,7 +6,9 @@ use App\Core\Cemetery\Enums\PlotLeaseStatus;
 use App\Core\Cemetery\Enums\PlotOccupancyMode;
 use App\Core\Cemetery\Enums\PlotStatus;
 use App\Core\Cemetery\Enums\PlotTypes;
+use App\Core\Cemetery\Support\ApartmentRows;
 use App\Core\Cemetery\Traits\BelongsToMunicipality;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -134,6 +136,16 @@ class Plot extends Model
                 $label = (string) $this->name;
 
                 if ($this->type === PlotTypes::APARTMENT_NICHE && $this->level !== null) {
+                    if ($this->level > 0 && filled($this->row) && filled($this->position)) {
+                        $tier = $this->tierLabel();
+
+                        $position = (string) $this->position;
+                        $showRow = $this->row !== 'R1' || app(ApartmentRows::class)->needsRowLabel($this);
+                        $code = $showRow ? $this->row.'-'.$position : preg_replace('/^N(?=[0-9]+$)/', '', $position);
+
+                        return $label.' · '.$tier.'-'.$code;
+                    }
+
                     $parts = ['F'.$this->level];
 
                     if (filled($this->row)) {
@@ -158,6 +170,39 @@ class Plot extends Model
                 return $label;
             }
         );
+    }
+
+    public function tierLabel(): ?string
+    {
+        $floor = (int) $this->level;
+        $tier = '';
+        while ($floor > 0) {
+            $floor--;
+            $tier = chr(65 + $floor % 26).$tier;
+            $floor = intdiv($floor, 26);
+        }
+
+        return $tier === '' ? null : $tier;
+    }
+
+    public function scopeOrWhereNicheLabel(Builder $query, string $search): void
+    {
+        if (! preg_match('/^(?:(.+?)\s*·\s*)?([A-Z]{1,2})-(?:([^-]+)-)?([^-]+)$/ui', trim($search), $match)) {
+            return;
+        }
+
+        $level = 0;
+        foreach (str_split(strtoupper($match[2])) as $letter) {
+            $level = $level * 26 + ord($letter) - 64;
+        }
+        $position = strtoupper($match[4]);
+        $query->orWhere(fn (Builder $slot) => $slot
+            ->where('cemetery_plots.type', PlotTypes::APARTMENT_NICHE->value)
+            ->whereNotNull('cemetery_plots.parent_plot_id')
+            ->when($match[1] !== '', fn ($q) => $q->whereRaw('LOWER(cemetery_plots.name) = ?', [mb_strtolower(trim($match[1]))]))
+            ->where('cemetery_plots.level', $level)
+            ->where('cemetery_plots.row', strtoupper($match[3] ?: 'R1'))
+            ->where('cemetery_plots.position', $match[3] === '' && ctype_digit($position) ? 'N'.$position : $position));
     }
 
     public function getActivitylogOptions(): LogOptions
