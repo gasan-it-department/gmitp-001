@@ -126,7 +126,8 @@ export default function DecedentProfile({ decedent, document_type_options, abili
                             </div>
                         </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-px border-t border-[#dce2da] bg-[#e5ebe5] @2xl:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-px border-t border-[#dce2da] bg-[#e5ebe5] @3xl:grid-cols-5 @max-3xl:[&>:last-child]:col-span-full">
+                        <Stat label="Date of Birth" value={record.date_of_birth || 'Not recorded'} />
                         <Stat label="Date of Death" value={record.date_of_death} />
                         <Stat label="Registration Date" value={record.date_of_registration} />
                         <Stat label="Verified By" value={record.verified_by} />

@@ -343,6 +343,7 @@ const server = createServer(async (request, response) => {
                     decedent: {
                         data: {
                             ...records[1],
+                            date_of_birth: url.searchParams.has('birth-unknown') ? null : '1951-09-01',
                             version: 1,
                             has_legal_name: true,
                             last_name: records[1].full_name,
@@ -540,7 +541,15 @@ try {
         await page.goto(origin + profilePath);
         await page.waitForSelector('input[aria-label="Document file"]');
         await page.waitForSelector('a[href$="/map?plot=plot-1"]', { visible: true });
+        const birthDate = '::-p-xpath(//p[normalize-space(.)="Date of Birth"]/following-sibling::p[1])';
+        assert.equal(await page.$eval(birthDate, (el) => el.textContent), '1951-09-01');
         await assertNoOverflow(width, 'decedent profile');
+        if (width === 390) {
+            await page.goto(origin + profilePath + '?birth-unknown');
+            await page.waitForSelector(birthDate, { visible: true });
+            assert.equal(await page.$eval(birthDate, (el) => el.textContent), 'Not recorded');
+            await assertNoOverflow(width, 'decedent profile without a birth date');
+        }
 
         await page.goto(origin + sitesPath);
         await page.waitForSelector(`a[href="${workspacePath}"]`, { visible: true });

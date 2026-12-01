@@ -8,6 +8,7 @@ import MapCompass from '../../Components/MapCompass';
 import { CemeteryMapSearch, type MapArea, type MapTarget } from './CemeteryMapSearch';
 import { WalkingNetworkEditor } from './WalkingNetworkEditor';
 import './cemetery-map.css';
+import { plotCaptureAccuracyGoal, readPlotLocation } from './plot-location-reading';
 import {
     findWalkingRoute,
     nearbySketchVertex,
@@ -61,9 +62,9 @@ type Found = {
 type CaptureTarget = { target: MappingTarget; version: number; replacing: boolean };
 type Capture = CaptureTarget &
     (
-        | { status: 'locating' }
+        | { status: 'locating'; bestAccuracy?: number }
         | { status: 'failed'; error: string }
-        | { status: 'ready'; reading: Point; point: Point; accuracy: number; replaceConfirmed: boolean }
+        | { status: 'ready'; reading: Point; point: Point; accuracy: number; pinConfirmed: boolean; replaceConfirmed: boolean }
     );
 type WalkingLayers = { markers: L.LayerGroup; walkways: L.LayerGroup; route: L.LayerGroup; draft: L.LayerGroup };
 const latLng = ([x, y]: Point): L.LatLngTuple => [y, x];
@@ -133,6 +134,7 @@ export default function CemeteryMap({
     const walkingLayers = useRef<WalkingLayers | null>(null);
     const captureHeading = useRef<HTMLHeadingElement>(null);
     const captureRequest = useRef(0);
+    const captureReading = useRef<AbortController | null>(null);
     const locateRequest = useRef(0);
     const watch = useRef<number | null>(null);
     const fitted = useRef(false);
@@ -219,8 +221,13 @@ export default function CemeteryMap({
             loaded.current = true;
         }
     };
-    const cancelCapture = () => {
+    const stopCaptureReading = () => {
         captureRequest.current++;
+        captureReading.current?.abort();
+        captureReading.current = null;
+    };
+    const cancelCapture = () => {
+        stopCaptureReading();
         setCapture(null);
     };
     const resetManualDraft = () => {
@@ -288,11 +295,14 @@ export default function CemeteryMap({
         const plot = params.get('plot');
         if (plot) void locate(plot, params.get('mode') === 'edit-pin');
         const hidden = () => {
-            if (document.hidden) stop();
+            if (document.hidden) {
+                stop();
+                if (captureReading.current) cancelCapture();
+            }
         };
         document.addEventListener('visibilitychange', hidden);
         return () => {
-            captureRequest.current++;
+            stopCaptureReading();
             locateRequest.current++;
             resize.disconnect();
             stop();
@@ -336,6 +346,8 @@ export default function CemeteryMap({
     }, [site.id, municipality.slug]);
     const captureActive = capture !== null;
     const captureReady = capture?.status === 'ready';
+    const captureNeedsReview = captureReady && capture.accuracy > plotCaptureAccuracyGoal;
+    const captureCanSave = captureReady && (!captureNeedsReview || capture.pinConfirmed) && (!capture.replacing || capture.replaceConfirmed);
     useEffect(() => {
         if (!captureActive) return;
         captureHeading.current?.focus({ preventScroll: true });
@@ -346,7 +358,7 @@ export default function CemeteryMap({
             if (!canManage || busy) return;
             const point: Point = [e.latlng.lng, e.latlng.lat];
             if (captureActive) {
-                if (captureReady) setCapture((previous) => (previous?.status === 'ready' ? { ...previous, point } : previous));
+                if (captureReady) setCapture((previous) => (previous?.status === 'ready' ? { ...previous, point, pinConfirmed: false } : previous));
                 return;
             }
             if (walkingDraft?.kind === 'sketch' && walkingNetwork && map.current) {
@@ -615,24 +627,31 @@ export default function CemeteryMap({
         })
             .on('dragend', (event: L.DragEndEvent) => {
                 const p = (event.target as L.Marker).getLatLng();
-                setCapture((previous) => (previous?.status === 'ready' ? { ...previous, point: [p.lng, p.lat] } : previous));
+                setCapture((previous) => (previous?.status === 'ready' ? { ...previous, point: [p.lng, p.lat], pinConfirmed: false } : previous));
             })
             .addTo(group);
     }, [capture, busy]);
 
     const readCurrentLocation = ({ target, version, replacing }: CaptureTarget) => {
-        const request = ++captureRequest.current;
+        stopCaptureReading();
+        const request = captureRequest.current;
         const pending: CaptureTarget = { target, version, replacing };
         setCapture({ ...pending, status: 'locating' });
         if (!navigator.geolocation) {
             setCapture({ ...pending, status: 'failed', error: 'Location is unavailable. You can still use Place pin in Map setup.' });
             return;
         }
-        navigator.geolocation.getCurrentPosition(
-            ({ coords }) => {
+        const controller = new AbortController();
+        captureReading.current = controller;
+        readPlotLocation(navigator.geolocation, controller.signal, {
+            onImprove: (bestAccuracy) => {
+                if (captureRequest.current === request) setCapture({ ...pending, status: 'locating', bestAccuracy });
+            },
+            onFix: (coords) => {
                 if (captureRequest.current !== request) return;
+                captureReading.current = null;
                 const point: Point = [coords.longitude, coords.latitude];
-                setCapture({ ...pending, status: 'ready', reading: point, point, accuracy: coords.accuracy, replaceConfirmed: false });
+                setCapture({ ...pending, status: 'ready', reading: point, point, accuracy: coords.accuracy, pinConfirmed: false, replaceConfirmed: false });
                 const view = map.current;
                 if (!view) return;
                 const center = L.latLng(coords.latitude, coords.longitude);
@@ -644,16 +663,15 @@ export default function CemeteryMap({
                 // Leaflet can ignore fitBounds during an in-progress zoom.
                 if (view.getCenter().distanceTo(center) > 1) view.once('zoomend', showReading);
             },
-            ({ code }) => {
+            onError: (permissionDenied) => {
                 if (captureRequest.current !== request) return;
-                const error =
-                    code === 1
-                        ? 'Location permission was denied. Allow it in your browser or use Place pin in Map setup.'
-                        : 'Could not get a location reading. Try again from an open area or use Place pin in Map setup.';
+                captureReading.current = null;
+                const error = permissionDenied
+                    ? 'Location permission was denied. Allow it in your browser or use Place pin in Map setup.'
+                    : 'Could not get a location reading. Try again from an open area or use Place pin in Map setup.';
                 setCapture({ ...pending, status: 'failed', error });
             },
-            { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
-        );
+        });
     };
     const startCapture = () => {
         if (!canManage || !found || !loaded.current || captureActive || busy || walkingDraft) return;
@@ -667,7 +685,7 @@ export default function CemeteryMap({
         readCurrentLocation({ target, version: saved?.version ?? 0, replacing: Boolean(saved?.points.length) });
     };
     const saveCapture = async () => {
-        if (!canManage || capture?.status !== 'ready' || !found || busy || (capture.replacing && !capture.replaceConfirmed)) return;
+        if (!canManage || capture?.status !== 'ready' || !found || busy || !captureCanSave) return;
         const { target, point, reading, accuracy, version } = capture;
         const adjusted = point[0] !== reading[0] || point[1] !== reading[1];
         setBusy(true);
@@ -1306,7 +1324,12 @@ export default function CemeteryMap({
                                 </h2>
                                 {capture.target.is_apartment && <p>Saving the apartment location, not a separate pin for the niche.</p>}
                                 {capture.status === 'locating' && (
-                                    <p role="status">Getting a fresh location reading. Stand beside the plot or apartment.</p>
+                                    <p role="status">
+                                        {capture.bestAccuracy === undefined
+                                            ? 'Getting a fresh location reading.'
+                                            : `Checking for a better reading. Best accuracy so far: ${Math.ceil(capture.bestAccuracy)} m.`}
+                                        {' Stay still beside the plot or apartment.'}
+                                    </p>
                                 )}
                                 {capture.status === 'failed' && <p role="status">{capture.error}</p>}
                                 {capture.status === 'ready' && (
@@ -1315,7 +1338,27 @@ export default function CemeteryMap({
                                             Reported accuracy: {Math.ceil(capture.accuracy)} m. The blue circle shows uncertainty around the phone
                                             reading. Tap the map or drag the red pin to adjust it before saving.
                                         </p>
-                                        <p>Retry or cancel if you can’t tell which plot the pin marks.</p>
+                                        {captureNeedsReview ? (
+                                            <>
+                                                <p className="font-semibold text-amber-800">
+                                                    This reading may cover nearby plots. Check the pin against a known landmark or retry before saving.
+                                                </p>
+                                                <label className="flex min-h-11 items-center gap-2 font-semibold">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={capture.pinConfirmed}
+                                                        disabled={busy}
+                                                        onChange={(e) => {
+                                                            const pinConfirmed = e.target.checked;
+                                                            setCapture((previous) => (previous?.status === 'ready' ? { ...previous, pinConfirmed } : previous));
+                                                        }}
+                                                    />
+                                                    I verified the pin marks the correct plot
+                                                </label>
+                                            </>
+                                        ) : (
+                                            <p>Retry or cancel if you can’t tell which plot the pin marks.</p>
+                                        )}
                                         {capture.replacing && (
                                             <label className="flex min-h-11 items-center gap-2 font-semibold">
                                                 <input
@@ -1346,7 +1389,7 @@ export default function CemeteryMap({
                                     {capture.status === 'ready' && (
                                         <button
                                             className="cemetery-map-button cemetery-map-capture-save min-h-11"
-                                            disabled={busy || (capture.replacing && !capture.replaceConfirmed)}
+                                            disabled={busy || !captureCanSave}
                                             onClick={() => void saveCapture()}
                                         >
                                             {busy ? 'Saving location...' : 'Save Plot Location'}
