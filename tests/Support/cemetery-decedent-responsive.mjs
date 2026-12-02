@@ -13,6 +13,8 @@ const profilePath = prefix + '/profile/record-1';
 const sitesPath = '/gasan-4905/cemetery/admin/sites';
 const reportsPath = '/gasan-4905/cemetery/admin/reports';
 const workspacePath = sitesPath + '/site-1';
+const createIntermentPath = workspacePath + '/interments/create';
+const assignIntermentPath = '/gasan-4905/cemetery/admin/interments/assign/ready-0';
 const plotPath = workspacePath + '/plots/plot-1';
 const closurePath = plotPath + '?scenario=closure';
 const authorizationPath = '/gasan-4905/cemetery/admin/interments/fixture-closed/authorization';
@@ -61,6 +63,22 @@ const site = { id: 'site-1', name: 'Gasan Cemetery', status: 'active', status_la
 const counts = { total: 1, available: 0, occupied: 1, maintenance: 0 };
 const section = { id: 'section-1', name: 'North Section', status: 'active' };
 const block = { id: 'block-1', name: 'Block 1', status: 'active', counts, section };
+const southSection = { ...section, id: 'section-2', name: 'South Section' };
+const southBlock = { ...block, id: 'block-3', section: southSection };
+const nicheBlock = { ...block, id: 'block-2', name: 'Block 2' };
+const readyDecedents = ['DELA CRUZ, JUAN MIGUEL SANTOS JR.', 'DELA CRUZ, MARIA'].map((display_name, index) => ({
+    id: `ready-${index}`,
+    display_name,
+    vital_record_label: 'Death',
+    identity_status: 'identified',
+    registry_number: `REG-00${index + 1}`,
+    date_of_death: '2024-03-08',
+    date_of_death_label: 'Mar 08, 2024',
+    readiness_status_label: 'Ready',
+    document_complete: true,
+    pending_documents: false,
+    missing_documents: [],
+}));
 const reportPlot = {
     plot_id: 'plot-1', plot_label: 'Plot 12', site_name: site.name, section_name: section.name, block_name: block.name,
 };
@@ -132,6 +150,11 @@ const closurePlot = {
         },
     ],
 };
+const intermentPlots = [
+    { ...plot, level: null, row: null },
+    { ...plot, id: 'plot-2', level: 1, row: 'R1', name: 'Apartment B-F1-R1-N12', slot_label: 'Apartment B - A-12', type: 'apartment_niche', type_label: 'Apartment Niche', active_lease: null, block: nicheBlock },
+    { ...plot, id: 'plot-3', level: null, row: null, block: southBlock },
+];
 const apartment = {
     ...plot,
     id: 'apartment-1',
@@ -232,7 +255,7 @@ const server = createServer(async (request, response) => {
         }
         const report = url.pathname.startsWith(reportsPath + '/') ? reportFixtures.get(url.pathname.slice(reportsPath.length + 1)) : undefined;
         const reportPage = url.pathname === reportsPath ? 'Index' : report?.component;
-        if (!reportPage && ![prefix, prefix + '/register', profilePath, sitesPath, workspacePath, plotPath, apartmentPath].includes(url.pathname)) {
+        if (!reportPage && ![prefix, prefix + '/register', profilePath, sitesPath, workspacePath, plotPath, apartmentPath, createIntermentPath, assignIntermentPath].includes(url.pathname)) {
             response.writeHead(204);
             return response.end();
         }
@@ -240,6 +263,10 @@ const server = createServer(async (request, response) => {
         const profile = url.pathname === profilePath;
         const listSites = url.pathname === sitesPath;
         const workspace = url.pathname === workspacePath;
+        const createInterment = url.pathname === createIntermentPath;
+        const intermentSections = url.searchParams.has('one-section') ? [section] : [section, southSection];
+        const selectedSectionId = url.searchParams.get('section_id') ?? (intermentSections.length === 1 ? section.id : null);
+        const assignInterment = url.pathname === assignIntermentPath;
         const plotProfile = url.pathname === plotPath || url.pathname === apartmentPath;
         const visitPage = Number(url.searchParams.get('page') ?? 1);
         const reportScope = url.searchParams.get('scope') ?? 'assignable';
@@ -255,7 +282,11 @@ const server = createServer(async (request, response) => {
                       ? 'Site/List/ListCemeterySites'
                       : workspace
                         ? 'Site/Workspace/CemeterySiteWorkspace'
-                        : 'Decedents/' + (register ? 'Register/RegisterDecedents' : profile ? 'Profile/DecedentProfile' : 'List/ListDecedents')),
+                        : createInterment
+                          ? 'Interments/Create/CreateSiteInterment'
+                          : assignInterment
+                            ? 'Interments/Assign/AssignDecedent'
+                            : 'Decedents/' + (register ? 'Register/RegisterDecedents' : profile ? 'Profile/DecedentProfile' : 'List/ListDecedents')),
             props: {
                 municipality,
                 currentMunicipality: municipality,
@@ -280,6 +311,24 @@ const server = createServer(async (request, response) => {
                     summary: { ...counts, total: reportTotal, expired: 0, expiring_soon: 0, active: 1, no_active_lease: 0, interred: 1, unassigned: 0, authorized: 0, moved: 0, exhumed: 0, transferred_out: 0 },
                 }),
                 ...(listSites && { sites: [site] }),
+                ...(assignInterment && {
+                    decedent: {
+                        ...readyDecedents[0],
+                        record_type: 'death',
+                        date_of_death: readyDecedents[0].date_of_death_label,
+                    },
+                    sites: url.searchParams.has('empty') ? [] : [site, { ...site, id: 'site-2', name: 'Annex Cemetery', street_name: 'LongAddress'.repeat(12) }],
+                }),
+                ...(createInterment && {
+                    site,
+                    decedents: readyDecedents,
+                    sections: intermentSections,
+                    section_id: selectedSectionId,
+                    blocks: [block, nicheBlock, southBlock].filter((block) => block.section.id === selectedSectionId),
+                    available_plots: intermentPlots.filter((plot) => plot.block.section.id === selectedSectionId),
+                    preselected_decedent_id: url.searchParams.get('decedent_id'),
+                    type_options: [{ value: 'lawn_lot', label: 'Lawn lot' }, { value: 'apartment_niche', label: 'Apartment Niche' }],
+                }),
                 ...(plotProfile && {
                     site,
                     plot: url.pathname === apartmentPath ? apartment : url.searchParams.get('scenario') === 'closure' ? closurePlot : plot,
@@ -376,6 +425,10 @@ const server = createServer(async (request, response) => {
             version: null,
         };
         if (request.headers['x-inertia']) {
+            const requestedProps = request.headers['x-inertia-partial-data'];
+            if (createInterment && requestedProps) {
+                page.props = Object.fromEntries(requestedProps.split(',').map((key) => [key, page.props[key]]));
+            }
             response.writeHead(200, { 'X-Inertia': 'true', 'Content-Type': 'application/json' });
             return response.end(JSON.stringify(page));
         }
@@ -412,6 +465,116 @@ try {
         });
         assert.equal(overflow, false, `${width}px: ${context} overflows`);
     }
+
+    await page.setViewport({ width: 390, height: 800, hasTouch: true });
+    await page.goto(origin + createIntermentPath);
+    const decedentPicker = '[aria-labelledby="interment-decedents"]';
+    const plotPicker = '[aria-labelledby="interment-plots"]';
+    const review = '[aria-labelledby="interment-review"]';
+    const searchByName = '#interment-decedent-search';
+    const searchByPlot = '#interment-plot-search';
+    const sectionFilter = '#interment-plot-section';
+    const blockFilter = '#interment-plot-block';
+    const visibleOptions = (picker) => page.$$eval(`${picker} button[aria-pressed]`, (buttons) => buttons.map((button) => button.querySelector('p').textContent));
+    const chooseFilter = async (selector, label) => {
+        await page.locator(selector).click();
+        await page.locator(`::-p-xpath(//*[@role="option" and normalize-space(.)="${label}"])`).click();
+        await page.waitForFunction((selector, label) => {
+            const control = document.querySelector(selector);
+            return control?.textContent.trim() === label && !control.disabled;
+        }, {}, selector, label);
+    };
+    await page.waitForSelector(searchByName, { visible: true });
+    assert.deepEqual(await visibleOptions(plotPicker), []);
+    assert.equal(await page.$(searchByPlot), null, 'Plot search waits for a section');
+    assert.equal((await visibleOptions(decedentPicker)).length, 2);
+    for (const name of ['Juan Miguel Santos Dela Cruz Jr', 'dela cruz,  juan miguel', 'Santos']) {
+        await page.locator(searchByName).fill(name);
+        assert.deepEqual(await visibleOptions(decedentPicker), [readyDecedents[0].display_name], `Name query ${name} should find the verified record`);
+    }
+    await page.locator(searchByName).fill('reg-002');
+    assert.deepEqual(await visibleOptions(decedentPicker), [readyDecedents[1].display_name]);
+    await page.locator(searchByName).fill('2024-03-08');
+    assert.equal((await visibleOptions(decedentPicker)).length, 2);
+    await page.locator(searchByName).fill('no such record');
+    assert.deepEqual(await visibleOptions(decedentPicker), []);
+    await page.waitForSelector(`${decedentPicker} a[href="${prefix}"]`, { visible: true });
+    await page.locator(searchByName).fill('Juan Miguel Dela Cruz');
+    await page.locator(`${decedentPicker} button[aria-pressed]`).click();
+    assert.equal(await page.$eval(`${decedentPicker} button[aria-pressed]`, (button) => button.getAttribute('aria-pressed')), 'true');
+
+    await chooseFilter(sectionFilter, 'South Section');
+    assert.equal(await page.$(blockFilter), null, 'A single-block section needs no block filter');
+    await page.locator(searchByPlot).fill('plot 12');
+    assert.deepEqual(await visibleOptions(plotPicker), ['Plot 12']);
+    assert.match(await page.$eval(`${plotPicker} button[aria-pressed]`, (button) => button.textContent), /South Section/);
+    await chooseFilter(sectionFilter, 'North Section');
+    await page.locator(searchByPlot).fill('north 12');
+    assert.deepEqual(await visibleOptions(plotPicker), ['Plot 12', 'Apartment B - A-12']);
+    await chooseFilter(blockFilter, 'Block 2');
+    assert.deepEqual(await visibleOptions(plotPicker), ['Apartment B - A-12']);
+    await chooseFilter(blockFilter, 'All blocks');
+    await chooseFilter('#interment-plot-type', 'Apartment Niche');
+    assert.deepEqual(await visibleOptions(plotPicker), ['Apartment B - A-12']);
+    await page.locator(`${plotPicker} button[aria-pressed]`).click();
+    assert.match(await page.$eval(review, (section) => section.textContent), /Apartment B - A-12.*North Section/);
+
+    await page.locator('[aria-labelledby="interment-details"] input[type="checkbox"]').click();
+    await page.locator('#interment-historical-source').fill('Section A register, page 12');
+    assert.equal(await page.$eval(`${review} button[type="submit"]`, (button) => button.disabled), false, 'Historical recording still allows an unknown burial date');
+    await page.$eval('.cemetery-workspace form', (form) => {
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            form.dataset.submitted = 'true';
+        }, { capture: true });
+    });
+    for (const search of [searchByName, searchByPlot]) {
+        await page.focus(search);
+        await page.keyboard.press('Enter');
+    }
+    assert.equal(await page.$eval('.cemetery-workspace form', (form) => form.dataset.submitted), undefined, 'Enter in a search field must not save the interment');
+
+    await chooseFilter(sectionFilter, 'South Section');
+    assert.deepEqual(await visibleOptions(plotPicker), ['Plot 12'], 'Changing sections clears the old search and type filters');
+    assert.equal(await page.$(`${plotPicker} button[aria-pressed="true"]`), null, 'The previous plot selection is cleared');
+    assert.match(await page.$eval(review, (section) => section.textContent), /None selected/);
+    assert.equal(await page.$eval('#interment-historical-source', (input) => input.value), 'Section A register, page 12');
+    assert.equal(await page.$eval(`${decedentPicker} button[aria-pressed="true"] p`, (name) => name.textContent), readyDecedents[0].display_name);
+    assert.equal(await page.$eval(`${review} button[type="submit"]`, (button) => button.disabled), true);
+
+    for (const width of [320, 390, 768, 1440]) {
+        await page.setViewport({ width, height: 800, hasTouch: width < 1024 });
+        await page.goto(origin + createIntermentPath + '?decedent_id=ready-0&one-section');
+        await page.waitForSelector(`${decedentPicker} button[aria-pressed="true"]`, { visible: true });
+        assert.equal(await page.$eval(sectionFilter, (button) => button.textContent.trim()), 'North Section');
+        assert.deepEqual(await visibleOptions(plotPicker), ['Plot 12', 'Apartment B - A-12']);
+        await assertNoOverflow(width, 'interment creation');
+    }
+    await page.goto(origin + createIntermentPath + '?decedent_id=not-eligible');
+    await page.waitForSelector(searchByName, { visible: true });
+    assert.match(await page.$eval(decedentPicker, (section) => section.textContent), /isn't eligible/);
+    assert.equal(await page.$(`${decedentPicker} button[aria-pressed="true"]`), null);
+    console.log('PASS: interment picker searches, selection review, and responsive form layout.');
+
+    const siteOptions = '[aria-labelledby="assignment-sites"]';
+    const selectedPerson = '[aria-labelledby="assignment-decedent"]';
+    const continuationPath = createIntermentPath + '?decedent_id=ready-0';
+    const siteLink = `${siteOptions} a[href="${continuationPath}"]`;
+    for (const width of [320, 768, 1440]) {
+        await page.setViewport({ width, height: 800, hasTouch: width <= 768 });
+        await page.goto(origin + assignIntermentPath);
+        await page.waitForSelector(siteLink, { visible: true });
+        assert.equal(await page.$eval(`${selectedPerson} p`, (name) => name.textContent), readyDecedents[0].display_name);
+        assert.equal(await page.$$eval(`${siteOptions} li a`, (links) => links.length), 2);
+        await assertNoOverflow(width, 'interment site selection');
+    }
+    await page.locator(`${siteLink} h3`).click();
+    await page.waitForSelector(`${decedentPicker} button[aria-pressed="true"]`, { visible: true });
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, continuationPath);
+    await page.goto(origin + assignIntermentPath + '?empty');
+    await page.waitForSelector(`${siteOptions} p`, { visible: true });
+    assert.equal(await page.$eval(`${siteOptions} p`, (message) => message.textContent), 'No active cemetery sites');
+    console.log('PASS: responsive cemetery selection and decedent carried into the interment form.');
 
     for (const width of [320, 390, 768, 1024, 1366, 1440]) {
         await page.setViewport({ width, height: 800, hasTouch: width <= 1024 });

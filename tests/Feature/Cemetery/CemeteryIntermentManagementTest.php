@@ -434,10 +434,14 @@ it('paginates active interments independently from the plots tab', function () {
 it('loads verified unassigned Decedents and available assignable Site Plots on create page', function () {
     $site = intermentSite($this->gasan->id, 'GASAN CENTRAL');
     $siblingSite = intermentSite($this->gasan->id, 'TIGUION CEMETERY');
-    $block = intermentBlock($this->gasan->id, intermentSection($this->gasan->id, $site, 'NEW ANNEX'), 'GENERAL');
+    $section = intermentSection($this->gasan->id, $site, 'NEW ANNEX');
+    $block = intermentBlock($this->gasan->id, $section, 'GENERAL');
     $siblingBlock = intermentBlock($this->gasan->id, intermentSection($this->gasan->id, $siblingSite, 'OLD AREA'), 'GENERAL');
     $ready = intermentReadyDecedent($this->gasan->id, 'BRIEFS', 'BULMA');
+    DB::table('cemetery_decedents')->where('id', $ready)->update(['middle_name' => 'SANTOS', 'suffix' => 'JR.']);
     $pendingDocuments = intermentVerifiedDecedent($this->gasan->id, 'BRIEFS', 'TRUNKS');
+    $draft = intermentVerifiedDecedent($this->gasan->id, 'BRIEFS', 'DRAFT');
+    DB::table('cemetery_decedents')->where('id', $draft)->update(['registration_status' => 'draft']);
     $alreadyInterred = intermentReadyDecedent($this->gasan->id, 'SON', 'GOTEN');
     $transferredOut = intermentReadyDecedent($this->gasan->id, 'SON', 'GOKU');
     $exhumed = intermentReadyDecedent($this->gasan->id, 'SON', 'GOHAN');
@@ -469,16 +473,86 @@ it('loads verified unassigned Decedents and available assignable Site Plots on c
             ->where('preselected_decedent_id', $ready)
             ->has('decedents', 2)
             ->where('decedents.0.id', $ready)
+            ->where('decedents.0.display_name', 'BRIEFS, BULMA SANTOS JR.')
             ->where('decedents.0.readiness_status', 'ready')
             ->where('decedents.0.document_complete', true)
             ->where('decedents.1.id', $pendingDocuments)
             ->where('decedents.1.readiness_status', 'pending_documents')
             ->where('decedents.1.document_complete', false)
             ->has('decedents.1.missing_documents', 2)
+            ->has('sections', 1)
+            ->where('section_id', $section)
+            ->has('blocks', 1)
+            ->where('blocks.0.id', $block)
             ->has('available_plots', 1)
             ->where('available_plots.0.id', $availablePlot));
 
     expect($pendingDocuments)->not->toBe($ready);
+});
+
+it('loads available interment plots only for the selected section in inventory order', function () {
+    $municipalId = $this->gasan->id;
+    $site = intermentSite($municipalId, 'GASAN CENTRAL');
+    $sectionB = intermentSection($municipalId, $site, 'SECTION B');
+    $sectionA = intermentSection($municipalId, $site, 'SECTION A');
+    $otherSection = intermentBlock($municipalId, $sectionB, 'BLOCK 1');
+    $blockTen = intermentBlock($municipalId, $sectionA, 'BLOCK 10');
+    $blockTwo = intermentBlock($municipalId, $sectionA, 'BLOCK 2');
+    $lastLot = intermentPlot($municipalId, $site, $otherSection, 'LOT 1', 'available');
+    $otherSite = intermentSite($municipalId, 'TIGUION CEMETERY');
+    $foreignSection = intermentSection($municipalId, $otherSite, 'SECTION A');
+    $foreignBlock = intermentBlock($municipalId, $foreignSection, 'GENERAL');
+    intermentPlot($municipalId, $otherSite, $foreignBlock, 'LOT 1', 'available');
+
+    foreach ([10, 3, 2, 1] as $number) {
+        $lots[$number] = intermentPlot($municipalId, $site, $blockTwo, "LOT $number", 'available');
+    }
+
+    $apartment = intermentPlot($municipalId, $site, $blockTen, 'APARTMENT 1', null, 'slotted', 2, 'apartment_niche');
+    foreach ([10, 2] as $number) {
+        $niches[$number] = intermentPlot($municipalId, $site, $blockTen, 'APARTMENT 1', 'available', type: 'apartment_niche');
+        DB::table('cemetery_plots')->where('id', $niches[$number])->update([
+            'parent_plot_id' => $apartment,
+            'level' => 1,
+            'row' => 'R1',
+            'position' => "N$number",
+        ]);
+    }
+
+    $params = [
+        'municipality' => $this->gasan->slug,
+        'cemetery_site_id' => $site,
+    ];
+    $get = fn (array $query = []) => $this->get(route('cemetery.admin.sites.interments.create.page', $params + $query))->assertOk();
+
+    $get()->assertInertia(fn (Assert $page) => $page
+        ->has('sections', 2)
+        ->where('sections.0.id', $sectionA)
+        ->where('sections.1.id', $sectionB)
+        ->where('section_id', null)
+        ->has('blocks', 0)
+        ->has('available_plots', 0));
+
+    $orderedIds = [$lots[1], $lots[2], $lots[3], $lots[10], $niches[2], $niches[10]];
+    $get(['section_id' => $sectionA])->assertInertia(function (Assert $page) use ($sectionA, $orderedIds): void {
+        $page->where('section_id', $sectionA)->has('blocks', 2)->has('available_plots', count($orderedIds));
+
+        foreach ($orderedIds as $index => $id) {
+            $page->where("available_plots.$index.id", $id);
+        }
+    });
+
+    $get(['section_id' => $sectionB])->assertInertia(fn (Assert $page) => $page
+        ->where('section_id', $sectionB)
+        ->has('blocks', 1)
+        ->where('blocks.0.id', $otherSection)
+        ->has('available_plots', 1)
+        ->where('available_plots.0.id', $lastLot));
+
+    $get(['section_id' => $foreignSection])->assertInertia(fn (Assert $page) => $page
+        ->where('section_id', null)
+        ->has('blocks', 0)
+        ->has('available_plots', 0));
 });
 
 it('stores a Site-scoped interment without creating a Plot lease', function () {
