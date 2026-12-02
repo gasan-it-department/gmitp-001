@@ -808,6 +808,23 @@ it('changes Plot occupancy with guards and activity history', function () {
     ])->assertSessionHasErrors('capacity');
 });
 
+it('stores capacity one for single occupancy even when a higher capacity is sent', function () {
+    $site = workspaceSite($this->gasan->id, 'GASAN CENTRAL');
+    $block = workspaceBlock($this->gasan->id, workspaceSection($this->gasan->id, $site, 'SECTION A'), 'GENERAL');
+    $plot = workspacePlot($this->gasan->id, $site, $block, 'LOT 751', 'available');
+
+    $this->patch(route('cemetery-sites.plots.occupancy.update', [
+        'cemetery_site_id' => $site,
+        'plot_id' => $plot,
+    ]), [
+        'occupancy_mode' => 'single',
+        'capacity' => 10,
+        'reason' => 'Only one interment is allowed in this plot.',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(DB::table('cemetery_plots')->where('id', $plot)->value('capacity'))->toBe(1);
+});
+
 it('changes status only for empty assignable Plots and logs the reason', function () {
     activity()->enableLogging();
 

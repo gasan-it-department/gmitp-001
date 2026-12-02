@@ -17,9 +17,11 @@ const createIntermentPath = workspacePath + '/interments/create';
 const assignIntermentPath = '/gasan-4905/cemetery/admin/interments/assign/ready-0';
 const plotPath = workspacePath + '/plots/plot-1';
 const closurePath = plotPath + '?scenario=closure';
+const occupancyUpdatePath = '/api/cemetery-sites/site-1/plots/plot-1/occupancy';
 const authorizationPath = '/gasan-4905/cemetery/admin/interments/fixture-closed/authorization';
 const apartmentPath = workspacePath + '/plots/apartment-1';
 const identityChecks = [];
+let occupancyUpdate;
 const municipality = { id: 'fixture', name: 'Gasan', slug: 'gasan-4905', settings: null };
 const options = {
     identity_status_options: [
@@ -231,6 +233,13 @@ const server = createServer(async (request, response) => {
                 }),
             );
         }
+        if (url.pathname === occupancyUpdatePath && request.method === 'PATCH') {
+            let body = '';
+            for await (const chunk of request) body += chunk;
+            occupancyUpdate = JSON.parse(body);
+            response.writeHead(303, { Location: plotPath });
+            return response.end();
+        }
         if (url.pathname === '/fixture-close' && request.method === 'POST') {
             for await (const _ of request) {
                 // Consume the multipart request before redirecting to the updated profile.
@@ -337,7 +346,7 @@ const server = createServer(async (request, response) => {
                     has_map_pin: url.searchParams.has('mapped'),
                     type_options: [{ value: 'lawn_lot', label: 'Lawn lot' }],
                     status_options: [],
-                    occupancy_mode_options: [{ value: 'shared', label: 'Shared' }],
+                    occupancy_mode_options: [{ value: 'single', label: 'Single' }, { value: 'shared', label: 'Shared' }],
                 }),
                 ...(workspace && {
                     site,
@@ -891,6 +900,23 @@ try {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => new URLSearchParams(location.search).get('search') === 'No match');
     await page.waitForFunction(() => document.querySelector('.decedent-registry-cards h2')?.textContent === 'No matching decedent records');
+
+    await page.setViewport({ width: 390, height: 800, hasTouch: true });
+    await page.goto(origin + plotPath);
+    await page.locator('::-p-xpath(//button[normalize-space(.)="Manage Plot"])').click();
+    await page.locator('::-p-xpath(//button[normalize-space(.)="Change Occupancy"])').click();
+    await page.locator('#plot-capacity').fill('10');
+    await chooseFilter('#plot-occupancy-mode', 'Single');
+    assert.deepEqual(await page.$eval('#plot-capacity', (input) => [input.value, input.readOnly]), ['1', true]);
+    await chooseFilter('#plot-occupancy-mode', 'Shared');
+    assert.deepEqual(await page.$eval('#plot-capacity', (input) => [input.value, input.readOnly]), ['10', false]);
+    await chooseFilter('#plot-occupancy-mode', 'Single');
+    await page.locator('#occupancy-reason').fill('This plot holds one interment.');
+    await page.locator('[role="dialog"] button[type="submit"]').click();
+    await page.waitForSelector('[role="dialog"]', { hidden: true });
+    assert.equal(occupancyUpdate?.capacity, 1);
+    assert.equal(occupancyUpdate?.occupancy_mode, 'single');
+    console.log('PASS: Single occupancy displays and submits capacity one.');
 
     await page.goto(origin + closurePath);
     const openClosure = async (name) => {
