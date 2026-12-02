@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\JoinClause;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Activitylog\Models\Concerns\LogsActivity;
 use Spatie\Activitylog\Support\LogOptions;
@@ -183,6 +184,51 @@ class Plot extends Model
         }
 
         return $tier === '' ? null : $tier;
+    }
+
+    public function scopeInInventoryOrder(Builder $query): void
+    {
+        $query->leftJoin('cemetery_blocks', fn (JoinClause $join) => $join
+            ->on('cemetery_blocks.id', '=', 'cemetery_plots.block_id')
+            ->on('cemetery_blocks.municipal_id', '=', 'cemetery_plots.municipal_id')
+            ->whereNull('cemetery_blocks.deleted_at'))
+            ->leftJoin('cemetery_sections', fn (JoinClause $join) => $join
+                ->on('cemetery_sections.id', '=', 'cemetery_blocks.section_id')
+                ->on('cemetery_sections.municipal_id', '=', 'cemetery_plots.municipal_id')
+                ->on('cemetery_sections.cemetery_site_id', '=', 'cemetery_plots.cemetery_site_id')
+                ->whereNull('cemetery_sections.deleted_at'));
+
+        $this->orderByNumberedName($query, 'cemetery_sections.name');
+        $query->orderBy('cemetery_sections.id');
+        $this->orderByNumberedName($query, 'cemetery_blocks.name');
+        $query->orderBy('cemetery_blocks.id');
+        $this->orderByNumberedName($query, 'cemetery_plots.name');
+        $query->orderBy('cemetery_plots.level');
+        $this->orderByNumberedName($query, 'cemetery_plots.row');
+        $this->orderByNumberedName($query, 'cemetery_plots.position');
+        $query->orderBy('cemetery_plots.id');
+    }
+
+    private function orderByNumberedName(Builder $query, string $column): void
+    {
+        $name = "LOWER($column)";
+        $query->orderByRaw("$column IS NULL");
+
+        switch ($query->getConnection()->getDriverName()) {
+            case 'pgsql':
+                $query->orderByRaw("SUBSTRING($name FROM '^[^0-9]*')")
+                    ->orderByRaw("COALESCE(CAST(SUBSTRING($name FROM '[0-9]+') AS NUMERIC), 0)");
+                break;
+            case 'sqlite':
+                // SQLite has no regex extraction; find the first digit and cast from there.
+                $offsets = array_map(fn (int $digit) => "COALESCE(NULLIF(INSTR($name, '$digit'), 0), LENGTH($name) + 1)", range(0, 9));
+                $offset = 'MIN('.implode(', ', $offsets).')';
+                $query->orderByRaw("SUBSTR($name, 1, $offset - 1)")
+                    ->orderByRaw("CAST(SUBSTR($name, $offset) AS INTEGER)");
+                break;
+        }
+
+        $query->orderByRaw($name);
     }
 
     public function scopeOrWhereNicheLabel(Builder $query, string $search): void

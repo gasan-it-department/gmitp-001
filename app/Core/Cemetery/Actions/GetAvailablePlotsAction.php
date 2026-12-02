@@ -9,23 +9,24 @@ use Illuminate\Support\Collection;
 
 class GetAvailablePlotsAction
 {
-    public function execute(string $municipalId, ?string $cemeterySiteId = null): Collection
+    public function execute(string $municipalId, ?string $cemeterySiteId = null, ?string $sectionId = null): Collection
     {
-        return Plot::with(['block.section', 'parent', 'activeLease'])
+        return Plot::query()
+            ->select('cemetery_plots.*')
+            ->with(['block.section', 'parent', 'activeLease'])
             ->withCount(['interments' => fn ($query) => $query->active()])
-            ->where('municipal_id', $municipalId)
-            ->when($cemeterySiteId, fn ($query) => $query->where('cemetery_site_id', $cemeterySiteId))
-            ->whereNull('deleted_at')
+            ->forMunicipality($municipalId)
+            ->when($cemeterySiteId, fn ($query) => $query->where('cemetery_plots.cemetery_site_id', $cemeterySiteId))
             ->where(function ($query) {
                 $query->where(function ($single) {
                     $single
                         ->where('occupancy_mode', PlotOccupancyMode::SINGLE->value)
-                        ->where('status', PlotStatus::AVAILABLE->value)
+                        ->where('cemetery_plots.status', PlotStatus::AVAILABLE->value)
                         ->whereDoesntHave('interments', fn ($query) => $query->active());
                 })->orWhere(function ($shared) {
                     $shared
                         ->where('occupancy_mode', PlotOccupancyMode::SHARED->value)
-                        ->whereIn('status', [PlotStatus::AVAILABLE->value, PlotStatus::OCCUPIED->value])
+                        ->whereIn('cemetery_plots.status', [PlotStatus::AVAILABLE->value, PlotStatus::OCCUPIED->value])
                         ->whereRaw('(
                             select count(*)
                             from cemetery_interments
@@ -36,8 +37,8 @@ class GetAvailablePlotsAction
                         ) < cemetery_plots.capacity');
                 });
             })
-            ->orderBy('name')
-            ->orderBy('level')
+            ->inInventoryOrder()
+            ->when($sectionId !== null, fn ($query) => $query->where('cemetery_sections.id', $sectionId))
             ->get();
     }
 }

@@ -49,11 +49,8 @@ class ReadyDecedentOptionResource extends JsonResource
             return $this->memorial_name;
         }
 
-        return trim(sprintf(
-            '%s, %s %s',
-            $this->last_name ?? '',
-            $this->first_name ?? '',
-            $this->suffix ?? '',
-        ));
+        $givenNames = implode(' ', array_filter([$this->first_name, $this->middle_name, $this->suffix]));
+
+        return implode(', ', array_filter([$this->last_name, $givenNames]));
     }
 }
