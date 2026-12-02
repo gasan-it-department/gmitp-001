@@ -17,7 +17,7 @@ class ChangePlotStatusRequest extends FormRequest
     {
         return [
             'status' => ['required', Rule::in([PlotStatus::AVAILABLE->value, PlotStatus::MAINTENANCE->value])],
-            'reason' => ['required', 'string', 'max:1000'],
+            'reason' => ['nullable', 'string', 'max:1000'],
         ];
     }
 }

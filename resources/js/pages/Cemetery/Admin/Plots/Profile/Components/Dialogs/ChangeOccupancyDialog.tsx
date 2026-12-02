@@ -121,13 +121,14 @@ export function ChangeOccupancyDialog({
                             {form.errors.capacity && <p className="text-sm text-red-600">{form.errors.capacity}</p>}
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="occupancy-reason">Reason</Label>
+                            <Label htmlFor="occupancy-reason">Reason (optional)</Label>
                             <Textarea
                                 id="occupancy-reason"
                                 value={form.data.reason}
                                 onChange={(event) => form.setData('reason', event.target.value)}
-                                placeholder="Explain why this plot capacity or occupancy mode is being changed."
-                                className="min-h-24"
+                                maxLength={1000}
+                                placeholder="Add a note only if it helps explain the change."
+                                rows={2}
                             />
                             {form.errors.reason && <p className="text-sm text-red-600">{form.errors.reason}</p>}
                         </div>

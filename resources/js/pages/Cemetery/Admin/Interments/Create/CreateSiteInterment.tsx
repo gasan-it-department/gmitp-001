@@ -38,6 +38,17 @@ const isAssignablePlot = (plot: PlotListItem): boolean => plot.occupancy_mode !=
 const panelClass = 'min-w-0 space-y-4 rounded-xl border border-[#dce2da] bg-white p-3 sm:p-5';
 const fieldClass = 'min-h-11 border-[#cbd8cf] bg-white';
 const labelClass = 'mb-1.5 block text-sm font-medium text-[#183e37]';
+const historicalSources = ['Handwritten cemetery register', 'Grave marker checked on-site', 'Other confirmed source'];
+
+function lastHistoricalSource(key: string): string {
+    try {
+        const remembered = window.sessionStorage.getItem(key);
+
+        return historicalSources.find((source) => source === remembered) ?? '';
+    } catch {
+        return '';
+    }
+}
 
 function normalizeSearch(text: string) {
     return text
@@ -77,12 +88,14 @@ export default function CreateSiteInterment({
     const [plotType, setPlotType] = useState<string>('all');
     const [plotBlock, setPlotBlock] = useState('all');
     const [loadingPlots, setLoadingPlots] = useState(false);
+    const [historicalReference, setHistoricalReference] = useState('');
+    const historicalSourceKey = `cemetery:historical-source:${site.id}`;
     const workspaceUrl = `${cemetery.admin.sites.workspace.page.url({ municipality: municipality.slug, cemetery_site_id: site.id })}?tab=interments`;
     const registryUrl = cemetery.admin.decedents.list.page.url({ municipality: municipality.slug });
     const preselectedDecedent = decedents.find((decedent) => decedent.id === preselected_decedent_id);
 
     const plots = useMemo(() => available_plots.filter(isAssignablePlot), [available_plots]);
-    const { data, setData, post, processing, errors, clearErrors } = useForm<CreateSiteIntermentForm>({
+    const { data, setData, post, transform, processing, errors, clearErrors } = useForm<CreateSiteIntermentForm>({
         cemetery_site_id: site.id,
         decedent_id: preselectedDecedent?.id ?? '',
         plot_id: '',
@@ -211,10 +224,23 @@ export default function CreateSiteInterment({
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        if (!selectedPlot || loadingPlots || processing) return;
+        if (!selectedPlot || loadingPlots || processing || (data.historical && !data.historical_source)) return;
 
+        transform((values) => ({
+            ...values,
+            historical_source: values.historical ? [values.historical_source, historicalReference.trim()].filter(Boolean).join(' - ') : '',
+        }));
         post('/api/interments/store', {
             headers: { 'X-Municipality-Slug': municipality.slug },
+            onSuccess: () => {
+                if (!data.historical) return;
+
+                try {
+                    window.sessionStorage.setItem(historicalSourceKey, data.historical_source);
+                } catch {
+                    // The burial is already saved; remembering the source is optional.
+                }
+            },
         });
     };
 
@@ -456,7 +482,17 @@ export default function CreateSiteInterment({
                                 type="checkbox"
                                 className="mt-0.5 size-4 shrink-0 accent-[#1c5b50]"
                                 checked={data.historical}
-                                onChange={(event) => setData('historical', event.target.checked)}
+                                onChange={(event) => {
+                                    const historical = event.target.checked;
+                                    setData((current) => ({
+                                        ...current,
+                                        historical,
+                                        historical_source:
+                                            historical && !current.historical_source
+                                                ? lastHistoricalSource(historicalSourceKey)
+                                                : current.historical_source,
+                                    }));
+                                }}
                             />
                             <span>
                                 <span className="block font-semibold">Record an existing burial</span>
@@ -466,24 +502,45 @@ export default function CreateSiteInterment({
                             </span>
                         </label>
                         {data.historical && (
-                            <div>
-                                <label htmlFor="interment-historical-source" className={labelClass}>
-                                    Historical source *
-                                </label>
-                                <Textarea
-                                    id="interment-historical-source"
-                                    aria-invalid={Boolean(errors.historical_source)}
-                                    required
-                                    maxLength={1000}
-                                    className={fieldClass}
-                                    placeholder="Section A register, page 12"
-                                    value={data.historical_source}
-                                    onChange={(event) => setData('historical_source', event.target.value)}
-                                />
-                                {errors.historical_source && <p className="mt-1 text-xs text-red-600">{errors.historical_source}</p>}
-                                <p className="mt-1 text-xs text-[#52665c]">
-                                    Enter the ledger, logbook, or other record that confirms the existing burial.
-                                </p>
+                            <div className="grid gap-4 @xl:grid-cols-2">
+                                <div className="min-w-0">
+                                    <label htmlFor="interment-historical-source" className={labelClass}>
+                                        Historical source *
+                                    </label>
+                                    <Select value={data.historical_source} onValueChange={(value) => setData('historical_source', value)}>
+                                        <SelectTrigger
+                                            id="interment-historical-source"
+                                            className={fieldClass}
+                                            aria-invalid={Boolean(errors.historical_source)}
+                                        >
+                                            <SelectValue placeholder="Choose a source" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {historicalSources.map((source) => (
+                                                <SelectItem key={source} value={source}>
+                                                    {source}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    {errors.historical_source && <p className="mt-1 text-xs text-red-600">{errors.historical_source}</p>}
+                                    <p className="mt-1 text-xs text-[#52665c]">
+                                        This tab remembers the last source used for this cemetery. Change it when the source differs.
+                                    </p>
+                                </div>
+                                <div className="min-w-0">
+                                    <label htmlFor="interment-historical-reference" className={labelClass}>
+                                        Source reference (optional)
+                                    </label>
+                                    <Input
+                                        id="interment-historical-reference"
+                                        maxLength={255}
+                                        className={fieldClass}
+                                        placeholder="Section A, page 12"
+                                        value={historicalReference}
+                                        onChange={(event) => setHistoricalReference(event.target.value)}
+                                    />
+                                </div>
                             </div>
                         )}
                         <div className="grid gap-4 @xl:grid-cols-2">
@@ -857,7 +914,7 @@ export default function CreateSiteInterment({
                                     !selectedDecedent ||
                                     !selectedPlot ||
                                     (data.historical
-                                        ? !data.historical_source.trim()
+                                        ? !data.historical_source
                                         : !data.interment_date ||
                                           !requesterComplete ||
                                           !pendingDocumentAuthorizationComplete ||

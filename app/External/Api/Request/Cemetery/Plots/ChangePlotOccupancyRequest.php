@@ -18,7 +18,7 @@ class ChangePlotOccupancyRequest extends FormRequest
         return [
             'occupancy_mode' => ['required', Rule::in([PlotOccupancyMode::SINGLE->value, PlotOccupancyMode::SHARED->value])],
             'capacity' => ['required', 'integer', 'min:1', 'max:50'],
-            'reason' => ['required', 'string', 'max:1000'],
+            'reason' => ['nullable', 'string', 'max:1000'],
         ];
     }
 }

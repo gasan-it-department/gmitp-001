@@ -84,13 +84,14 @@ export function ChangeStatusDialog({
                             {form.errors.status && <p className="text-sm text-red-600">{form.errors.status}</p>}
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="status-reason">Reason</Label>
+                            <Label htmlFor="status-reason">Reason (optional)</Label>
                             <Textarea
                                 id="status-reason"
                                 value={form.data.reason}
                                 onChange={(event) => form.setData('reason', event.target.value)}
-                                placeholder="Explain why the plot status is being changed."
-                                className="min-h-24"
+                                maxLength={1000}
+                                placeholder="Add a note only if it helps explain the change."
+                                rows={2}
                             />
                             {form.errors.reason && <p className="text-sm text-red-600">{form.errors.reason}</p>}
                         </div>
