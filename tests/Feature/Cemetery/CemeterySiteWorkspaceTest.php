@@ -766,8 +766,11 @@ it('blocks manual apartment niche label edits in V1', function () {
     ])->assertSessionHasErrors('name');
 });
 
-it('changes Plot occupancy with guards and activity history', function () {
+it('changes Plot occupancy without a reason and keeps guards and activity history', function () {
     activity()->enableLogging();
+    $user = new User;
+    $user->setRawAttributes(['id' => (string) Str::ulid()]);
+    $this->actingAs($user);
 
     $site = workspaceSite($this->gasan->id, 'GASAN CENTRAL');
     $block = workspaceBlock($this->gasan->id, workspaceSection($this->gasan->id, $site, 'SECTION A'), 'GENERAL');
@@ -779,12 +782,16 @@ it('changes Plot occupancy with guards and activity history', function () {
     ]), [
         'occupancy_mode' => 'shared',
         'capacity' => 3,
-        'reason' => 'Family lot confirmed by caretaker.',
-    ])->assertRedirect();
+    ])->assertRedirect()->assertSessionHasNoErrors();
 
+    $audit = DB::table('activity_log')->where('event', 'occupancy_changed')->where('subject_id', $plot)->first();
+    $properties = json_decode($audit->properties, true);
     expect(DB::table('cemetery_plots')->where('id', $plot)->value('occupancy_mode'))->toBe('shared')
         ->and(DB::table('cemetery_plots')->where('id', $plot)->value('capacity'))->toBe(3)
-        ->and(DB::table('activity_log')->where('event', 'occupancy_changed')->exists())->toBeTrue();
+        ->and($audit->causer_id)->toBe($user->id)
+        ->and($properties['old'])->toBe(['occupancy_mode' => 'single', 'capacity' => 1])
+        ->and($properties['new'])->toBe(['occupancy_mode' => 'shared', 'capacity' => 3])
+        ->and($properties['reason'])->toBeNull();
 
     workspaceInterment($this->gasan->id, workspaceDecedent(), $plot, '2026-06-20');
     workspaceInterment($this->gasan->id, workspaceDecedent(), $plot, '2026-06-21');
@@ -825,7 +832,7 @@ it('stores capacity one for single occupancy even when a higher capacity is sent
     expect(DB::table('cemetery_plots')->where('id', $plot)->value('capacity'))->toBe(1);
 });
 
-it('changes status only for empty assignable Plots and logs the reason', function () {
+it('changes status only for empty assignable Plots and keeps history with a blank reason', function () {
     activity()->enableLogging();
 
     $site = workspaceSite($this->gasan->id, 'GASAN CENTRAL');
@@ -837,11 +844,14 @@ it('changes status only for empty assignable Plots and logs the reason', functio
         'plot_id' => $plot,
     ]), [
         'status' => 'maintenance',
-        'reason' => 'Needs physical inspection.',
-    ])->assertRedirect();
+        'reason' => null,
+    ])->assertRedirect()->assertSessionHasNoErrors();
 
+    $properties = json_decode(DB::table('activity_log')->where('event', 'status_changed')->where('subject_id', $plot)->value('properties'), true);
     expect(DB::table('cemetery_plots')->where('id', $plot)->value('status'))->toBe('maintenance')
-        ->and(DB::table('activity_log')->where('event', 'status_changed')->exists())->toBeTrue();
+        ->and($properties['old'])->toBe(['status' => 'available'])
+        ->and($properties['new'])->toBe(['status' => 'maintenance'])
+        ->and($properties['reason'])->toBeNull();
 
     $this->patch(route('cemetery-sites.plots.status.update', [
         'cemetery_site_id' => $site,
@@ -868,6 +878,11 @@ it('hard deletes an empty standard Plot and hides it from Site inventory', funct
     $site = workspaceSite($this->gasan->id, 'GASAN CENTRAL');
     $block = workspaceBlock($this->gasan->id, workspaceSection($this->gasan->id, $site, 'SECTION A'), 'GENERAL');
     $plot = workspacePlot($this->gasan->id, $site, $block, 'LOT 800', 'available');
+
+    $this->delete(route('cemetery-sites.plots.delete', [
+        'cemetery_site_id' => $site,
+        'plot_id' => $plot,
+    ]))->assertSessionHasErrors('reason');
 
     $this->delete(route('cemetery-sites.plots.delete', [
         'cemetery_site_id' => $site,

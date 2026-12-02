@@ -633,7 +633,7 @@ it('requires leaseholder consent when a different requester creates an interment
         ->and($serviceRequest?->leaseholder_consent_reference)->toBe('APPROVED BY PHONE CALL WITH ADMIN HEAD');
 });
 
-it('records a documented historical burial without inventing dates or authorization', function () {
+it('records a historical burial from a source choice without a reference date or authorization', function () {
     $this->actingAs($user = intermentStaffUser());
     $site = intermentSite($this->gasan->id, 'CENTRAL');
     $block = intermentBlock($this->gasan->id, intermentSection($this->gasan->id, $site, 'A'), 'GENERAL');
@@ -644,10 +644,18 @@ it('records a documented historical burial without inventing dates or authorizat
     $data['historical'] = true;
     $this->post(route('interments.store'), $data)->assertSessionHasErrors('historical_source');
     $this->app['session']->forget('errors');
-    $this->post(route('interments.store'), $data + ['historical_source' => 'Register A p.12', 'historical_requester' => ['name' => 'Maria Santos', 'relationship' => null]])->assertSessionHasNoErrors();
+    $this->post(route('interments.store'), $data + [
+        'historical_source' => 'Handwritten cemetery register',
+        'historical_requester' => ['name' => 'Maria Santos', 'relationship' => null],
+    ])->assertSessionHasNoErrors();
     $stored = DB::table('cemetery_interments')->where('decedent_id', $decedent)->value('historical_requester');
     expect(json_decode($stored, true))->toBe(['name' => 'Maria Santos']);
-    $this->assertDatabaseHas('cemetery_interments', ['decedent_id' => $decedent, 'interment_date' => null, 'historical_source' => 'Register A p.12', 'historical_encoded_by' => $user->id]);
+    $this->assertDatabaseHas('cemetery_interments', [
+        'decedent_id' => $decedent,
+        'interment_date' => null,
+        'historical_source' => 'Handwritten cemetery register',
+        'historical_encoded_by' => $user->id,
+    ]);
     $this->assertDatabaseCount('cemetery_service_requests', 0);
     $this->assertDatabaseHas('cemetery_plots', ['id' => $plot, 'status' => 'occupied']);
     DB::table('cemetery_interments')->where('decedent_id', $decedent)->delete();

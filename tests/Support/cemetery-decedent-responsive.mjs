@@ -22,6 +22,7 @@ const authorizationPath = '/gasan-4905/cemetery/admin/interments/fixture-closed/
 const apartmentPath = workspacePath + '/plots/apartment-1';
 const identityChecks = [];
 let occupancyUpdate;
+let historicalInterment;
 const municipality = { id: 'fixture', name: 'Gasan', slug: 'gasan-4905', settings: null };
 const options = {
     identity_status_options: [
@@ -232,6 +233,13 @@ const server = createServer(async (request, response) => {
                     },
                 }),
             );
+        }
+        if (url.pathname === '/api/interments/store' && request.method === 'POST') {
+            let body = '';
+            for await (const chunk of request) body += chunk;
+            historicalInterment = JSON.parse(body);
+            response.writeHead(303, { Location: plotPath });
+            return response.end();
         }
         if (url.pathname === occupancyUpdatePath && request.method === 'PATCH') {
             let body = '';
@@ -484,6 +492,10 @@ try {
     const searchByPlot = '#interment-plot-search';
     const sectionFilter = '#interment-plot-section';
     const blockFilter = '#interment-plot-block';
+    const historicalMode = '[aria-labelledby="interment-details"] input[type="checkbox"]';
+    const sourceFilter = '#interment-historical-source';
+    const sourceReference = '#interment-historical-reference';
+    const registerSource = 'Handwritten cemetery register';
     const visibleOptions = (picker) => page.$$eval(`${picker} button[aria-pressed]`, (buttons) => buttons.map((button) => button.querySelector('p').textContent));
     const chooseFilter = async (selector, label) => {
         await page.locator(selector).click();
@@ -528,9 +540,11 @@ try {
     await page.locator(`${plotPicker} button[aria-pressed]`).click();
     assert.match(await page.$eval(review, (section) => section.textContent), /Apartment B - A-12.*North Section/);
 
-    await page.locator('[aria-labelledby="interment-details"] input[type="checkbox"]').click();
-    await page.locator('#interment-historical-source').fill('Section A register, page 12');
+    await page.locator(historicalMode).click();
+    assert.equal(await page.$eval(`${review} button[type="submit"]`, (button) => button.disabled), true, 'Historical recording asks for a source choice');
+    await chooseFilter(sourceFilter, registerSource);
     assert.equal(await page.$eval(`${review} button[type="submit"]`, (button) => button.disabled), false, 'Historical recording still allows an unknown burial date');
+    await page.locator(sourceReference).fill('Section A, page 12');
     await page.$eval('.cemetery-workspace form', (form) => {
         form.addEventListener('submit', (event) => {
             event.preventDefault();
@@ -547,7 +561,8 @@ try {
     assert.deepEqual(await visibleOptions(plotPicker), ['Plot 12'], 'Changing sections clears the old search and type filters');
     assert.equal(await page.$(`${plotPicker} button[aria-pressed="true"]`), null, 'The previous plot selection is cleared');
     assert.match(await page.$eval(review, (section) => section.textContent), /None selected/);
-    assert.equal(await page.$eval('#interment-historical-source', (input) => input.value), 'Section A register, page 12');
+    assert.equal(await page.$eval(sourceFilter, (button) => button.textContent.trim()), registerSource);
+    assert.equal(await page.$eval(sourceReference, (input) => input.value), 'Section A, page 12');
     assert.equal(await page.$eval(`${decedentPicker} button[aria-pressed="true"] p`, (name) => name.textContent), readyDecedents[0].display_name);
     assert.equal(await page.$eval(`${review} button[type="submit"]`, (button) => button.disabled), true);
 
@@ -564,6 +579,26 @@ try {
     assert.match(await page.$eval(decedentPicker, (section) => section.textContent), /isn't eligible/);
     assert.equal(await page.$(`${decedentPicker} button[aria-pressed="true"]`), null);
     console.log('PASS: interment picker searches, selection review, and responsive form layout.');
+
+    const historicalEntryPath = createIntermentPath + '?decedent_id=ready-0&one-section';
+    await page.goto(origin + historicalEntryPath);
+    await page.locator(searchByPlot).fill('Plot 12');
+    await page.locator(`${plotPicker} button[aria-pressed]`).click();
+    await page.locator(historicalMode).click();
+    await chooseFilter(sourceFilter, registerSource);
+    await page.locator(sourceReference).fill('Section A, page 12');
+    await page.locator(`${review} button[type="submit"]`).click();
+    await page.waitForFunction((key, source) => sessionStorage.getItem(key) === source, {}, `cemetery:historical-source:${site.id}`, registerSource);
+    assert.equal(historicalInterment?.historical_source, 'Handwritten cemetery register - Section A, page 12');
+    assert.equal(historicalInterment?.historical, true);
+    assert.equal(historicalInterment?.interment_date, '');
+    await page.goto(origin + historicalEntryPath);
+    await page.waitForSelector(historicalMode, { visible: true });
+    assert.equal(await page.$eval(historicalMode, (input) => input.checked), false);
+    await page.locator(historicalMode).click();
+    assert.equal(await page.$eval(sourceFilter, (button) => button.textContent.trim()), registerSource);
+    assert.equal(await page.$eval(sourceReference, (input) => input.value), '');
+    console.log('PASS: historical source choice is saved and reused without repeating the reference.');
 
     const siteOptions = '[aria-labelledby="assignment-sites"]';
     const selectedPerson = '[aria-labelledby="assignment-decedent"]';
@@ -911,12 +946,14 @@ try {
     await chooseFilter('#plot-occupancy-mode', 'Shared');
     assert.deepEqual(await page.$eval('#plot-capacity', (input) => [input.value, input.readOnly]), ['10', false]);
     await chooseFilter('#plot-occupancy-mode', 'Single');
-    await page.locator('#occupancy-reason').fill('This plot holds one interment.');
+    await page.waitForSelector('label[for="occupancy-reason"]', { visible: true });
+    assert.match(await page.$eval('label[for="occupancy-reason"]', (label) => label.textContent), /optional/);
     await page.locator('[role="dialog"] button[type="submit"]').click();
     await page.waitForSelector('[role="dialog"]', { hidden: true });
     assert.equal(occupancyUpdate?.capacity, 1);
     assert.equal(occupancyUpdate?.occupancy_mode, 'single');
-    console.log('PASS: Single occupancy displays and submits capacity one.');
+    assert.equal(occupancyUpdate?.reason, '');
+    console.log('PASS: Single occupancy displays and submits capacity one without a required reason.');
 
     await page.goto(origin + closurePath);
     const openClosure = async (name) => {
