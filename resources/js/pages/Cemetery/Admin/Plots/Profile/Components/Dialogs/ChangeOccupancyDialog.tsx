@@ -35,25 +35,24 @@ export function ChangeOccupancyDialog({
     const [internalOpen, setInternalOpen] = useState(false);
     const open = externalOpen !== undefined ? externalOpen : internalOpen;
     const setOpen = setExternalOpen ?? setInternalOpen;
-    const form = useForm<ChangePlotOccupancyForm>({
+    const initialValues = (): ChangePlotOccupancyForm => ({
         occupancy_mode: plot.occupancy_mode === 'shared' ? 'shared' : 'single',
-        capacity: plot.capacity,
+        capacity: plot.occupancy_mode === 'shared' ? plot.capacity : '',
         reason: '',
     });
+    const form = useForm(initialValues());
+    const isSingle = form.data.occupancy_mode === 'single';
 
     const close = () => {
         if (form.processing) return;
         setOpen(false);
         form.clearErrors();
-        form.setData({
-            occupancy_mode: plot.occupancy_mode === 'shared' ? 'shared' : 'single',
-            capacity: plot.capacity,
-            reason: '',
-        });
+        form.setData(initialValues());
     };
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        form.transform((values) => ({ ...values, capacity: values.occupancy_mode === 'single' ? 1 : values.capacity }));
         form.patch(`/api/cemetery-sites/${site.id}/plots/${plot.id}/occupancy`, {
             headers: { 'X-Municipality-Slug': municipality.slug },
             preserveScroll: true,
@@ -74,7 +73,7 @@ export function ChangeOccupancyDialog({
                     <DialogHeader>
                         <DialogTitle>Change Occupancy</DialogTitle>
                         <DialogDescription>
-                            Shared occupancy means the same physical plot can hold more than one decedent up to its capacity.
+                            A single plot holds one active interment. A shared plot can hold more than one, up to its capacity.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="mt-5 grid gap-4">
@@ -82,12 +81,15 @@ export function ChangeOccupancyDialog({
                             Current active interments: <strong>{plot.active_interments_count}</strong>
                         </div>
                         <div className="space-y-2">
-                            <Label>Occupancy mode</Label>
+                            <Label htmlFor="plot-occupancy-mode">Occupancy mode</Label>
                             <Select
                                 value={form.data.occupancy_mode}
-                                onValueChange={(value) => form.setData('occupancy_mode', value as 'single' | 'shared')}
+                                onValueChange={(value) => {
+                                    form.setData('occupancy_mode', value as 'single' | 'shared');
+                                    form.clearErrors('occupancy_mode', 'capacity');
+                                }}
                             >
-                                <SelectTrigger>
+                                <SelectTrigger id="plot-occupancy-mode">
                                     <SelectValue placeholder="Select occupancy" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -105,11 +107,17 @@ export function ChangeOccupancyDialog({
                             <Input
                                 id="plot-capacity"
                                 type="number"
-                                min={form.data.occupancy_mode === 'shared' ? 2 : 1}
-                                max={50}
-                                value={form.data.capacity}
+                                min={isSingle ? 1 : 2}
+                                max={isSingle ? 1 : 50}
+                                value={isSingle ? 1 : form.data.capacity}
+                                readOnly={isSingle}
+                                required={!isSingle}
+                                aria-describedby="plot-capacity-hint"
                                 onChange={(event) => form.setData('capacity', event.target.value === '' ? '' : Number(event.target.value))}
                             />
+                            <p id="plot-capacity-hint" className="text-xs text-slate-500">
+                                {isSingle ? 'Single occupancy is fixed at 1.' : 'Enter the maximum number of active interments this plot can hold.'}
+                            </p>
                             {form.errors.capacity && <p className="text-sm text-red-600">{form.errors.capacity}</p>}
                         </div>
                         <div className="space-y-2">
