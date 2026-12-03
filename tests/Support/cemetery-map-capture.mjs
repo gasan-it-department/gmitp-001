@@ -206,6 +206,7 @@ const server = createServer(async (req, res) => {
                 flash: {},
                 errors: {},
                 ...(publicLocator && {
+                    municipality: municipality.slug,
                     available: true,
                     q: publicQuery,
                     viewBounds: [121.78, 13.23, 121.99, 13.40],
@@ -736,6 +737,8 @@ try {
     );
     await page.goto(origin + locatorPath);
     await page.waitForSelector('#locator-map-panel .leaflet-container', { visible: true });
+    assert.equal(await page.$eval('.cemetery-map-heading h1', (el) => el.textContent), 'GASAN MEMORIAL HERITAGE PARK');
+    assert.match(await page.$eval('.cemetery-map-heading', (el) => el.textContent), /Hanapin at alalahanin ang mga mahal sa buhay/);
     await page.waitForSelector('.public-locator-boundary');
     await page.waitForSelector('.public-locator-section');
     await page.waitForSelector('.public-locator-gate');
@@ -846,7 +849,7 @@ try {
             assert.equal(await page.$(locationNotice), null, 'A mapped plot should not show an unmapped-location notice');
         }
         assert.equal(await page.$eval('#locator-burial-details', (el) => getComputedStyle(el).borderLeftWidth), '0px');
-        await page.waitForSelector('#locator-map-panel [aria-label^="Map orientation"]', { visible: true });
+        await page.waitForSelector('#locator-map-panel [aria-label^="Map orientation"]', { hidden: true });
         await page.waitForFunction(() => Array.from(document.querySelectorAll('.leaflet-tooltip')).some((el) => el.textContent === 'Main Gate'));
         assert.equal(await page.$eval('.public-locator-landmark', (el) => el.getAttribute('aria-label')), 'Chapel <East>');
         await page.waitForFunction(() => !Array.from(document.querySelectorAll('.leaflet-tooltip')).some((el) => el.textContent.includes('Chapel')));
@@ -915,6 +918,7 @@ try {
     assert.equal(await page.$(button('Show walking route')), null);
     await page.setViewport({ width: 1280, height: 850 });
     await page.goto(origin + locatorPath + '?q=Santos&two');
+    await page.waitForSelector('#locator-map-panel [aria-label^="Map orientation"]', { visible: true });
     await page.waitForSelector('#locator-map-panel');
     const layout = await page.evaluate(() => {
         const search = document.querySelector('aside[aria-labelledby="locator-search-heading"]').getBoundingClientRect();
