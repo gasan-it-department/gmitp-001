@@ -26,6 +26,8 @@ const fixtureReference = {
     attribution: 'Test illustration',
     url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII=',
 };
+const fixtureStreetTile = Buffer.from(fixtureReference.url.split(',')[1], 'base64');
+const fixtureStreetMap = { url: '/street-tiles/{z}/{x}/{y}.png', attribution: 'Fixture street map', maxNativeZoom: 19 };
 const publicWalking = {
     markers: [
         { id: 'gate', kind: 'gate', label: 'Main Gate', point: [121.849, 13.318] },
@@ -87,6 +89,14 @@ const json = (res, data, status = 200) => {
 const server = createServer(async (req, res) => {
     try {
         const url = new URL(req.url, 'http://localhost');
+        if (url.pathname === '/missing-map-background.webp' || url.pathname.startsWith('/missing-street-tiles/')) {
+            res.writeHead(404);
+            return res.end();
+        }
+        if (url.pathname.startsWith('/street-tiles/')) {
+            res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' });
+            return res.end(fixtureStreetTile);
+        }
         if (url.pathname.startsWith('/build/')) {
             const file = path.resolve(build, url.pathname.slice('/build/'.length));
             assert.ok(file.startsWith(build + path.sep));
@@ -178,6 +188,7 @@ const server = createServer(async (req, res) => {
         const locatorReview = url.pathname === reviewPath;
         const publicQuery = url.searchParams.get('q') ?? '';
         const imageOnly = url.searchParams.has('image-only');
+        const missingBackground = url.searchParams.has('missing-background');
         if (url.pathname !== mapPath && !publicLocator && !locatorReview) {
             res.writeHead(204);
             return res.end();
@@ -197,7 +208,14 @@ const server = createServer(async (req, res) => {
                 ...(publicLocator && {
                     available: true,
                     q: publicQuery,
-                    images: [{ ...fixtureReference, name: 'Approved site plan', category: 'clean' }],
+                    viewBounds: [121.78, 13.23, 121.99, 13.40],
+                    streetMap: url.searchParams.has('missing-streets')
+                        ? { ...fixtureStreetMap, url: '/missing-street-tiles/{z}/{x}/{y}.png' }
+                        : fixtureStreetMap,
+                    images: [
+                        ...(missingBackground ? [{ ...fixtureReference, url: '/missing-map-background.webp', name: 'Unavailable satellite', category: 'satellite' }] : []),
+                        { ...fixtureReference, name: 'Approved site plan', category: 'clean' },
+                    ],
                     more: false,
                     cemeteries: [imageOnly ? { ...site, boundary: [], sections: [], pins: [] } : publicOverview],
                     walkingBySite: imageOnly ? {} : { [site.id]: publicWalking },
@@ -723,6 +741,24 @@ try {
     await page.waitForSelector('.public-locator-gate');
     await page.waitForSelector('.public-locator-landmark');
     await page.waitForSelector(walkways);
+    const streetTiles = '.leaflet-locator-streets-pane .leaflet-tile-loaded';
+    const cemeteryImage = '#locator-map-panel img.leaflet-image-layer';
+    await page.waitForSelector(streetTiles);
+    await page.waitForSelector(cemeteryImage);
+    const layerOrder = await page.evaluate(() => ({
+        streets: Number(getComputedStyle(document.querySelector('.leaflet-locator-streets-pane')).zIndex),
+        cemetery: Number(getComputedStyle(document.querySelector('#locator-map-panel img.leaflet-image-layer').parentElement).zIndex),
+    }));
+    assert.ok(layerOrder.streets < layerOrder.cemetery, 'Street tiles must sit behind the cemetery overlay');
+    assert.equal(await page.$eval(streetTiles, (tile) => tile.referrerPolicy), 'strict-origin-when-cross-origin');
+    assert.match(await page.$eval('#locator-map-panel .leaflet-control-attribution', (el) => el.textContent), /Fixture street map/);
+    const imageWidth = await page.$eval(cemeteryImage, (el) => el.width);
+    await click('Surrounding streets');
+    await page.waitForSelector(streetTiles, { hidden: true });
+    assert.equal(await page.$eval(cemeteryImage, (el) => el.width), imageWidth, 'Toggling streets must not refit the map');
+    assert.doesNotMatch(await page.$eval('#locator-map-panel .leaflet-control-attribution', (el) => el.textContent), /Fixture street map/);
+    await click('Surrounding streets');
+    await page.waitForSelector(streetTiles);
     assert.equal(await page.$('#locator-burial-details'), null);
     assert.doesNotMatch(await page.$eval('body', (el) => el.innerText), /Pedro Santos|Maria Santos/);
     assert.equal(await page.evaluate(() => window.locationMock.watches), 0);
@@ -735,9 +771,66 @@ try {
     await page.locator(group).click();
     await page.waitForFunction((width) => document.querySelector('img.leaflet-image-layer')?.width > width, {}, overviewWidth);
 
-    await page.goto(origin + locatorPath + '?image-only');
-    await page.waitForSelector('#locator-map-panel img.leaflet-image-layer', { visible: true });
+    await page.keyboard.down('Shift');
+    try {
+        for (let i = 0; i < 7 && !(await page.$('.leaflet-control-zoom-out.leaflet-disabled')); i++) {
+            const previousWidth = await page.$eval(cemeteryImage, (el) => el.width);
+            await page.click('.leaflet-control-zoom-out');
+            await page.waitForFunction((selector, width) => document.querySelector(selector)?.width < width, {}, cemeteryImage, previousWidth);
+        }
+    } finally {
+        await page.keyboard.up('Shift');
+    }
+    await page.waitForSelector('.leaflet-control-zoom-out.leaflet-disabled');
+    const regionalWidth = await page.$eval(cemeteryImage, (el) => el.width);
+    assert.ok(regionalWidth < overviewWidth, 'Visitors should be able to zoom out from the cemetery to the surrounding area');
+    await page.$eval(button('Fit map'), (el) => el.scrollIntoView({ block: 'center' }));
+    await click('Fit map');
+    await page.waitForFunction((width) => document.querySelector('img.leaflet-image-layer')?.width > width, {}, regionalWidth);
+
+    const streetUnavailable = page.waitForResponse((response) => response.url().includes('/missing-street-tiles/') && response.status() === 404);
+    await page.goto(origin + locatorPath + '?image-only&missing-streets');
+    await streetUnavailable;
+    await page.waitForSelector(cemeteryImage, { visible: true });
     assert.equal(await page.$(plotDot), null);
+
+    const locatorViewport = page.viewport();
+    await page.setViewport({ width: 320, height: 680, hasTouch: true });
+    await page.goto(origin + locatorPath + '?missing-background');
+    const mapPanel = '#locator-map-panel';
+    const backgroundError = 'The background image could not load.';
+    await page.waitForFunction((text) => document.querySelector('#locator-map-panel')?.textContent.includes(text), {}, backgroundError);
+    const mobileControls = await page.$eval(mapPanel, (panel) => {
+        const actions = panel.querySelector('[aria-label="Map actions"]');
+        const layers = panel.querySelector('[aria-label="Map layers"]');
+        const size = (element) => {
+            const { top, width, height, right } = element.getBoundingClientRect();
+            return { top, width, height, right };
+        };
+        return {
+            actions: Array.from(actions.querySelectorAll('button'), size),
+            toggles: Array.from(layers.querySelectorAll('button'), size),
+            select: size(layers.querySelector('select')),
+            layerEdge: size(layers).right,
+            fits: document.documentElement.scrollWidth <= innerWidth + 1,
+        };
+    });
+    for (const buttons of [mobileControls.actions, mobileControls.toggles]) {
+        assert.equal(buttons.length, 2);
+        assert.equal(buttons[0].top, buttons[1].top, 'Paired controls should sit on the same row on mobile');
+        assert.ok(Math.abs(buttons[0].width - buttons[1].width) <= 1, 'Paired controls should have matching widths');
+        assert.ok(buttons.every(({ height }) => height >= 44), 'Map controls need room to tap');
+    }
+    assert.ok(mobileControls.fits && mobileControls.select.right < mobileControls.layerEdge, 'Background picker must not overflow at 320px');
+    assert.equal(await page.$(mapPanel + ' img.leaflet-image-layer'), null, 'A failed background should not leave a broken image on the map');
+    await page.waitForSelector('.public-locator-gate', { visible: true });
+    await page.waitForSelector(walkways);
+    await page.select(mapPanel + ' select', fixtureReference.url);
+    await page.waitForFunction((text) => {
+        const map = document.querySelector('#locator-map-panel');
+        return map?.querySelector('img.leaflet-image-layer')?.naturalWidth > 0 && !map.textContent.includes(text);
+    }, {}, backgroundError);
+    await page.setViewport(locatorViewport);
 
     for (const areaOnly of [false, true]) {
         await page.goto(origin + locatorPath + '?q=Pedro' + (areaOnly ? '&area' : ''));
@@ -768,6 +861,13 @@ try {
         assert.equal(await page.$(connector), null, 'No line before opting into location');
         await click('My location');
         await page.waitForFunction(() => window.locationMock.watches === 1);
+        if (!areaOnly) {
+            const fittedWidth = await page.$eval(cemeteryImage, (el) => el.width);
+            await updateGps(122.5);
+            await page.waitForFunction(() => document.querySelector('section[aria-label="Location map"] [role="status"]')?.textContent.includes('outside the cemetery map area'));
+            assert.equal(await page.$eval(cemeteryImage, (el) => el.width), fittedWidth, 'Out-of-area GPS must not zoom the map out');
+            assert.equal(await page.$(connector), null);
+        }
         await updateGps(121.85);
         await page.waitForFunction(() => document.querySelector('section[aria-label="Location map"] [role="status"]')?.textContent.includes('12 m'));
         if (areaOnly) {
@@ -778,7 +878,14 @@ try {
             const initialPath = await page.$eval(connector, (el) => el.getAttribute('d'));
             await updateGps(121.8501);
             await page.waitForFunction((previous) => document.querySelector('.public-locator-connector')?.getAttribute('d') !== previous, {}, initialPath);
+            await updateGps(122.5);
+            await page.waitForSelector(connector, { hidden: true });
+            await updateGps(121.8501);
+            await page.waitForSelector(connector);
             assert.match(await page.$eval('section[aria-label="Location map"] [role="status"]', (el) => el.textContent), /not a walking route/);
+            await click('Surrounding streets');
+            await page.waitForSelector(streetTiles, { hidden: true });
+            assert.ok(await page.$(connector), 'Toggling streets must not stop the GPS connector');
             assert.equal(await page.$(walkways), null, 'General walkways are opt-in');
             await click('Show walkways');
             await page.waitForSelector(walkways);

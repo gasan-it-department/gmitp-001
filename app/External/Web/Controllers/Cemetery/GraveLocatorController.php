@@ -142,6 +142,8 @@ class GraveLocatorController
         return Inertia::render('Cemetery/Public/GraveLocator', ['municipality' => $municipality, 'results' => $results,
             'available' => $sites->isNotEmpty(), 'images' => $images, 'walkingBySite' => (object) $walking,
             'cemeteries' => $this->publicCemeteries($sites, $locations),
+            'streetMap' => config('cemetery.locator_streets'),
+            'viewBounds' => config('cemetery.locator_view_bounds', [])[$municipality] ?? null,
             'q' => $request->query('q', ''), 'more' => $rows->count() > 25])
             ->toResponse($request)->header('Cache-Control', 'private, no-store');
     }
@@ -149,9 +151,20 @@ class GraveLocatorController
     public function image(string $municipality, string $image)
     {
         $media = $this->images()->where('public_locator', true)->whereIn('cemetery_site_id', $this->sites()->where('locator_visible', true)->select('id'))->findOrFail($image)->getFirstMedia('map_reference');
-        abort_unless($media && is_file($media->getPath()), 404);
+        abort_unless($media, 404);
+        $original = $media->getPath();
+        abort_unless(is_file($original), 404);
 
-        return response()->file($media->getPath(), ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+        $headers = ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'];
+        $conversion = CemeteryMapBackground::LOCATOR_CONVERSION;
+        if ($media->hasGeneratedConversion($conversion)) {
+            $optimized = $media->getPath($conversion);
+            if (is_file($optimized) && filesize($optimized) < $media->size) {
+                return response()->file($optimized, $headers + ['Content-Type' => 'image/webp']);
+            }
+        }
+
+        return response()->file($original, $headers);
     }
 
     private function staffSite(Request $request, string $site)
