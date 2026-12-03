@@ -1,6 +1,6 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Info } from 'lucide-react';
+import { Check, Info, LocateFixed, Maximize, Route } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '../Admin/Maps/cemetery-map.css';
 import { findWalkingRouteToMarker, walkwayPoints, type MapPoint, type WalkingGraph } from '../Admin/Maps/walking-network';
@@ -28,12 +28,25 @@ export type Background = {
     bounds: [number, number, number, number];
     url: string;
 };
+export type StreetMap = {
+    url: string | null;
+    attribution: string;
+    maxNativeZoom: number;
+};
 
 const landmarkLabelZoom = 19;
+const locatorMaxZoom = 22;
 const walkwayColor = '#0f766e';
 const routeColor = '#15803d';
 const walkingPane = 'locatorWalking';
+const streetsPane = 'locator-streets';
 const selectionPane = 'locatorSelection';
+const mapActionClass =
+    'inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2';
+
+function geographicBounds([west, south, east, north]: Background['bounds']) {
+    return L.latLngBounds([south, west], [north, east]);
+}
 
 export function hasLocatorMap(place: Place | null, walking?: WalkingGraph | null, overview?: CemeteryOverview, images: Background[] = []): boolean {
     return Boolean(
@@ -118,23 +131,32 @@ export default function LocatorMap({
     images,
     walking,
     overview,
+    streetMap,
+    viewBounds,
     scrollWheelZoom = false,
 }: {
     place: Place | null;
     images: Background[];
     walking?: WalkingGraph | null;
     overview?: CemeteryOverview;
+    streetMap?: StreetMap | null;
+    viewBounds?: Background['bounds'] | null;
     scrollWheelZoom?: boolean;
 }) {
     const node = useRef<HTMLDivElement>(null);
     const fitMap = useRef<((includePosition?: boolean) => void) | null>(null);
     const [walkingLayer] = useState(() => L.featureGroup());
+    const [streetsLayer] = useState(() => L.layerGroup());
+    const [showStreets, setShowStreets] = useState(true);
     const [walkwayVisibility, setWalkwayVisibility] = useState<boolean | null>(null);
     const [showRoute, setShowRoute] = useState(false);
     const [selected, setSelected] = useState('');
+    const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
     const [tracking, setTracking] = useState(false);
     const [status, setStatus] = useState('');
+    const viewLimit = useMemo(() => (viewBounds ? geographicBounds(viewBounds) : undefined), [viewBounds]);
     const image = images.find((i) => i.url === selected) ?? images[0];
+    const backgroundUnavailable = Boolean(image && failedImageUrl === image.url);
     const exactLocation = place?.precision === 'Plot location' || place?.precision === 'Apartment location';
     const hasPin = exactLocation && place?.points.length === 1;
     const accessId = hasPin ? place?.walkway_access_id : null;
@@ -162,17 +184,43 @@ export default function LocatorMap({
             ...(overview?.sections.flatMap(({ points }) => points.map(latLng)) ?? []),
             ...(overview?.pins.map(({ point }) => latLng(point)) ?? []),
         ]);
-        let imageBounds: L.LatLngBounds | undefined;
-        if (image) {
-            const [w, s, e, n] = image.bounds;
-            imageBounds = L.latLngBounds([s, w], [n, e]);
-            if (!hasBoundary || !fullBounds.isValid()) fullBounds.extend(imageBounds);
-        }
+        const imageBounds = image && geographicBounds(image.bounds);
+        if (imageBounds && (!hasBoundary || !fullBounds.isValid())) fullBounds.extend(imageBounds);
         if (!fullBounds.isValid()) return;
-        const map = L.map(node.current, { maxZoom: 22, minZoom: 12, scrollWheelZoom });
+        const map = L.map(node.current, {
+            maxZoom: locatorMaxZoom,
+            minZoom: viewLimit ? 0 : 12,
+            maxBounds: viewLimit,
+            maxBoundsViscosity: 1,
+            scrollWheelZoom,
+        });
+        const updateZoomLimit = () => {
+            if (!viewLimit) return;
+            map.setMinZoom(0);
+            map.setMinZoom(map.getBoundsZoom(viewLimit));
+        };
+        if (viewLimit) {
+            updateZoomLimit();
+            map.on('resize', updateZoomLimit);
+        }
+        map.createPane(streetsPane).style.zIndex = '180';
         map.createPane(walkingPane).style.zIndex = '350';
         map.createPane(selectionPane).style.zIndex = '460';
-        if (image && imageBounds) L.imageOverlay(image.url, imageBounds, { pane: 'tilePane' }).addTo(map);
+        streetsLayer.addTo(map);
+        let background: L.ImageOverlay | undefined;
+        if (image && imageBounds) {
+            const overlay = L.imageOverlay(image.url, imageBounds, { pane: 'tilePane', opacity: 0 });
+            background = overlay
+                .on('load', () => {
+                    overlay.setOpacity(1);
+                    setFailedImageUrl(null);
+                })
+                .on('error', () => {
+                    overlay.remove();
+                    setFailedImageUrl(image.url);
+                })
+                .addTo(map);
+        }
 
         const gate = markers.find(({ kind }) => kind === 'gate');
         const focusBounds = points.length ? L.latLngBounds([...points, ...(gate ? [latLng(gate.point)] : markerPoints)]) : fullBounds;
@@ -205,6 +253,17 @@ export default function LocatorMap({
             let accuracy: L.Circle | undefined;
             let connector: L.Polyline | undefined;
             map.on('locationfound', (event: L.LocationEvent) => {
+                if (viewLimit && !viewLimit.contains(event.latlng)) {
+                    currentPosition = null;
+                    marker?.remove();
+                    accuracy?.remove();
+                    connector?.remove();
+                    marker = undefined;
+                    accuracy = undefined;
+                    connector = undefined;
+                    setStatus('You are outside the cemetery map area. Your location is not saved.');
+                    return;
+                }
                 currentPosition = event.latlng;
                 if (!marker) {
                     marker = L.circleMarker(event.latlng, { pane: selectionPane, radius: 7, color: '#fff', fillColor: '#2563eb', fillOpacity: 1 })
@@ -223,7 +282,7 @@ export default function LocatorMap({
                             .addTo(map)
                             .bringToBack();
                     }
-                    map.setMinZoom(0);
+                    if (!viewLimit) map.setMinZoom(0);
                     const area = points.length ? L.latLngBounds(points) : fullBounds;
                     const bounds = L.latLngBounds(area.getSouthWest(), area.getNorthEast()).extend(event.latlng);
                     map.fitBounds(bounds, { padding: [24, 24], maxZoom: 19 });
@@ -247,10 +306,30 @@ export default function LocatorMap({
         }
         return () => {
             if (tracking) map.stopLocate();
+            background?.off();
             fitMap.current = null;
+            map.off('resize', updateZoomLimit);
             map.remove();
         };
-    }, [place, image, markers, walkways, walkingLayer, hasPin, overview, scrollWheelZoom, tracking]);
+    }, [place, image, markers, walkways, walkingLayer, streetsLayer, hasPin, overview, scrollWheelZoom, tracking, viewLimit]);
+
+    useEffect(() => {
+        if (!showStreets || !streetMap?.url) return;
+
+        const tiles = L.tileLayer(streetMap.url, {
+            pane: streetsPane,
+            attribution: streetMap.attribution,
+            maxNativeZoom: streetMap.maxNativeZoom,
+            maxZoom: locatorMaxZoom,
+            bounds: viewLimit,
+            updateWhenIdle: true,
+            referrerPolicy: 'strict-origin-when-cross-origin',
+        }).addTo(streetsLayer);
+
+        return () => {
+            streetsLayer.removeLayer(tiles);
+        };
+    }, [showStreets, streetMap, streetsLayer, viewLimit]);
 
     useEffect(() => {
         walkingLayer.clearLayers();
@@ -291,58 +370,104 @@ export default function LocatorMap({
     if (!hasLocatorMap(place, null, overview, images) && !markers.length && !walkways.length) {
         return <p>No verified map position is available.</p>;
     }
+    const layerOptions = [
+        {
+            available: Boolean(streetMap?.url),
+            label: 'Surrounding streets',
+            visible: showStreets,
+            onToggle: () => setShowStreets((visible) => !visible),
+        },
+        {
+            available: walkways.length > 0,
+            label: 'Show walkways',
+            visible: showWalkways,
+            onToggle: () => setWalkwayVisibility(!showWalkways),
+        },
+    ].filter(({ available }) => available);
+
     return (
         <section aria-label="Location map">
-            <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-                <button
-                    type="button"
-                    aria-pressed={tracking}
-                    className="cemetery-map-button min-h-11 border-slate-200 aria-pressed:ring-2 aria-pressed:ring-teal-700"
-                    onClick={() => {
-                        setStatus(tracking ? 'Location tracking stopped.' : 'Finding your location...');
-                        setTracking(!tracking);
-                    }}
-                >
-                    {tracking ? 'Stop tracking' : 'My location'}
-                </button>
-                <button type="button" className="cemetery-map-button min-h-11 border-slate-200" onClick={() => fitMap.current?.()}>
-                    Fit map
-                </button>
-                {walkways.length > 0 && (
+            <div className="@container grid gap-3 px-3 py-3 sm:px-4">
+                <div role="group" aria-label="Map actions" className="grid grid-cols-2 gap-2 @lg:flex @lg:flex-wrap">
                     <button
                         type="button"
-                        aria-pressed={showWalkways}
-                        className="cemetery-map-button min-h-11 border-slate-200 aria-pressed:ring-2 aria-pressed:ring-teal-700"
-                        onClick={() => setWalkwayVisibility(!showWalkways)}
+                        aria-pressed={tracking}
+                        className={`${mapActionClass} border-blue-700 bg-blue-700 text-white hover:bg-blue-800 focus-visible:outline-blue-700 aria-pressed:bg-blue-50 aria-pressed:text-blue-800`}
+                        onClick={() => {
+                            setStatus(tracking ? 'Location tracking stopped.' : 'Finding your location...');
+                            setTracking(!tracking);
+                        }}
                     >
-                        Show walkways
+                        <LocateFixed aria-hidden="true" className="shrink-0" size={16} />
+                        {tracking ? 'Stop tracking' : 'My location'}
                     </button>
-                )}
-                {route && (
                     <button
                         type="button"
-                        aria-pressed={showRoute}
-                        className="cemetery-map-button min-h-11 border-slate-200 aria-pressed:ring-2 aria-pressed:ring-green-700"
-                        onClick={() => setShowRoute(!showRoute)}
+                        className={`${mapActionClass} border-(--map-border) bg-white hover:bg-slate-50`}
+                        onClick={() => fitMap.current?.(!viewLimit)}
                     >
-                        Show walking route
+                        <Maximize aria-hidden="true" className="shrink-0" size={16} />
+                        Fit map
                     </button>
-                )}
-                {images.length > 1 && (
-                    <label className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-semibold sm:ml-auto">
-                        Map background
-                        <select
-                            className="min-h-11 max-w-full min-w-0 rounded-md border border-slate-200 bg-white px-2"
-                            value={image.url}
-                            onChange={(e) => setSelected(e.target.value)}
+                    {route && (
+                        <button
+                            type="button"
+                            aria-pressed={showRoute}
+                            className={`${mapActionClass} col-span-2 border-green-200 bg-green-50 text-green-900 hover:bg-green-100 aria-pressed:border-green-700 aria-pressed:bg-green-100`}
+                            onClick={() => setShowRoute(!showRoute)}
                         >
-                            {images.map((i) => (
-                                <option key={i.url} value={i.url}>
-                                    {i.category === 'satellite' ? 'Satellite' : 'Map'}: {i.name}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                            <Route aria-hidden="true" className="shrink-0" size={16} />
+                            Show walking route
+                        </button>
+                    )}
+                </div>
+                {(layerOptions.length > 0 || images.length > 1) && (
+                    <div
+                        role="group"
+                        aria-label="Map layers"
+                        className="min-w-0 space-y-2 rounded-lg border border-(--map-border) bg-[#f7f9f6] p-2.5"
+                    >
+                        <p className="text-xs font-semibold">Map layers</p>
+                        <div className="grid min-w-0 items-center gap-2 @2xl:flex @2xl:flex-wrap @2xl:justify-between">
+                            {layerOptions.length > 0 && (
+                                <div className="grid min-w-0 auto-cols-fr grid-flow-col gap-2 @lg:flex @lg:flex-wrap">
+                                    {layerOptions.map(({ label, visible, onToggle }) => (
+                                        <button
+                                            key={label}
+                                            type="button"
+                                            aria-pressed={visible}
+                                            className="group flex min-h-11 min-w-0 items-center gap-2 rounded-md border border-(--map-border) bg-white px-2.5 py-1.5 text-left text-xs font-semibold hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:border-teal-700 aria-pressed:bg-teal-50"
+                                            onClick={onToggle}
+                                        >
+                                            <span
+                                                aria-hidden="true"
+                                                className="grid size-4 shrink-0 place-items-center rounded-sm border border-slate-400 group-aria-pressed:border-teal-700 group-aria-pressed:bg-teal-700"
+                                            >
+                                                {visible && <Check size={12} className="text-white" />}
+                                            </span>
+                                            <span>{label}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            {images.length > 1 && (
+                                <label className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-xs font-semibold @2xl:w-68">
+                                    Map background
+                                    <select
+                                        className="min-h-11 w-full min-w-0 truncate rounded-md border border-(--map-border) bg-white px-2 font-normal"
+                                        value={image.url}
+                                        onChange={(e) => setSelected(e.target.value)}
+                                    >
+                                        {images.map((i) => (
+                                            <option key={i.url} value={i.url}>
+                                                {i.category === 'satellite' ? 'Satellite' : 'Map'}: {i.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                            )}
+                        </div>
+                    </div>
                 )}
                 <p role="status" className={status ? 'w-full text-xs text-slate-600' : 'sr-only'}>
                     {status}
@@ -357,6 +482,11 @@ export default function LocatorMap({
                     <p className="w-full text-xs text-slate-600">A walking route to this location is not yet mapped.</p>
                 ) : null}
             </div>
+            {backgroundUnavailable && (
+                <p role="status" className="border-y border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-950">
+                    The background image could not load. Saved locations and walkways can still be viewed.
+                </p>
+            )}
             <div className="cemetery-map-canvas relative isolate lg:h-[clamp(26rem,55dvh,44rem)]">
                 <div ref={node} className="absolute inset-0 z-0" aria-label="Cemetery map canvas" />
                 <MapCompass />
@@ -403,7 +533,7 @@ export default function LocatorMap({
                         </span>
                     )}
                 </div>
-                <small>{image ? image.attribution : 'No published background image.'}</small>
+                {!backgroundUnavailable && <small>{image ? image.attribution : 'No published background image.'}</small>}
             </footer>
         </section>
     );

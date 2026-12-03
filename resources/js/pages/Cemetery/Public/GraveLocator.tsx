@@ -4,13 +4,15 @@ import { useRef, useState } from 'react';
 import '../Admin/Maps/cemetery-map.css';
 import type { WalkingGraph } from '../Admin/Maps/walking-network';
 import type { CemeteryOverview } from './locator-overview';
-import LocatorMap, { hasLocatorMap, LocationText, type Background, type Place } from './LocatorMap';
+import LocatorMap, { hasLocatorMap, LocationText, type Background, type Place, type StreetMap } from './LocatorMap';
 export default function GraveLocator({
     available,
     cemeteries,
     results,
     images,
     walkingBySite,
+    streetMap,
+    viewBounds,
     q,
     more,
 }: {
@@ -19,6 +21,8 @@ export default function GraveLocator({
     results: (Place & { site_id: string })[];
     images: Background[];
     walkingBySite: Record<string, WalkingGraph>;
+    streetMap?: StreetMap | null;
+    viewBounds?: Background['bounds'] | null;
     q: string;
     more: boolean;
 }) {
@@ -179,7 +183,16 @@ export default function GraveLocator({
                                     )}
                                 </div>
                                 {canShowMap ? (
-                                    <LocatorMap key={siteId} place={place} images={siteImages} walking={walking} overview={site} scrollWheelZoom />
+                                    <LocatorMap
+                                        key={siteId}
+                                        place={place}
+                                        images={siteImages}
+                                        walking={walking}
+                                        overview={site}
+                                        streetMap={streetMap}
+                                        viewBounds={viewBounds}
+                                        scrollWheelZoom
+                                    />
                                 ) : (
                                     <div className="grid min-h-56 place-items-center bg-[#fafbf7] p-6 text-center lg:min-h-[28rem]">
                                         <div className="space-y-2 text-sm text-(--map-muted)">

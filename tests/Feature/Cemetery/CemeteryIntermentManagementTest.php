@@ -254,14 +254,20 @@ it('shows the public cemetery overview and live verified interments only for vis
             'format' => 'image', 'name' => 'Approved reference', 'active' => true, 'local_only' => false,
             'bounds' => [121.84, 13.30, 121.86, 13.33],
         ]);
-        $publicImage->addMediaFromString(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII='))
-            ->usingFileName('reference.png')->toMediaCollection('map_reference');
+        config(['media-library.queue_connection_name' => 'sync']);
+        $media = $publicImage->addMedia(UploadedFile::fake()->image('reference.png', 3200, 1600))->toMediaCollection('map_reference');
+        $conversion = CemeteryMapBackground::LOCATOR_CONVERSION;
+        expect($media->fresh()->hasGeneratedConversion($conversion))->toBeTrue()
+            ->and(array_slice(getimagesize($media->getPath()), 0, 2))->toBe([3200, 1600])
+            ->and(array_slice(getimagesize($media->getPath($conversion)), 0, 2))->toBe([2560, 1280]);
         $imageUrl = $base.'/locator/images/'.$publicImage->id;
         $this->get($base.'/locator')->assertInertia(fn (Assert $p) => $p->has('images', 0));
         $this->patch($review.'/images/'.$publicImage->id, ['publish' => true])->assertRedirect();
         $this->get($base.'/locator')->assertInertia(fn (Assert $p) => $empty($p)->has('images', 1)
             ->where('images.0.name', 'Approved reference'));
-        $this->get($imageUrl)->assertOk();
+        $this->get($imageUrl)->assertOk()->assertHeader('Content-Type', 'image/webp');
+        Storage::disk('local')->delete($media->getPathRelativeToRoot($conversion));
+        $this->get($imageUrl)->assertOk()->assertHeader('Content-Type', 'image/png');
         DB::table('cemetery_interments')->where('id',$record)->update(['ended_at'=>now()]);
         $this->get($url)->assertInertia($empty);
         $this->delete($review)->assertRedirect();
