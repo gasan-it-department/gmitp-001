@@ -778,7 +778,7 @@ it('rejects normal interment creation for Decedents with final cemetery outcomes
     ]);
 
     $this->post(route('interments.store'), intermentPayload($site, $decedent, $newPlot))
-        ->assertSessionHasErrors('decedent_id');
+        ->assertSessionHasErrors(['decedent_id' => 'This decedent has a final cemetery outcome and cannot be assigned through normal interment creation.']);
 
     expect(DB::table('cemetery_interments')->where('decedent_id', $decedent)->count())->toBe(1)
         ->and(DB::table('cemetery_plots')->where('id', $newPlot)->value('status'))->toBe('available');
@@ -1300,11 +1300,12 @@ it('allows closing an interment on the recorded burial date but rejects earlier 
         ->and(DB::table('cemetery_service_requests')->where('requestable_id', $interment)->count())->toBe(1);
 })->with(['exhumed', 'transferred_out']);
 
-it('voids a wrong active interment and frees the plot for normal reassignment', function () {
+it('allows the same decedent to be recorded in the correct plot after voiding a mistake', function () {
     $site = intermentSite($this->gasan->id, 'GASAN CENTRAL');
     $block = intermentBlock($this->gasan->id, intermentSection($this->gasan->id, $site, 'NEW ANNEX'), 'GENERAL');
     $wrongDecedent = intermentReadyDecedent($this->gasan->id, 'SON', 'GOTEN');
     $plot = intermentPlot($this->gasan->id, $site, $block, 'LOT 800', 'occupied');
+    $correctPlot = intermentPlot($this->gasan->id, $site, $block, 'LOT 801', 'available');
     $interment = intermentRecord($this->gasan->id, $wrongDecedent, $plot, '2026-06-20');
 
     $this->from(route('cemetery.admin.decedents.profile.page', [
@@ -1329,6 +1330,27 @@ it('voids a wrong active interment and frees the plot for normal reassignment', 
     expect($profile['interment'])->toBeNull()
         ->and($profile['interment_history'][0]['lifecycle_status'])->toBe('voided')
         ->and($profile['interment_history'][0]['void_reason'])->toBe('Wrong Decedent was selected during encoding.');
+
+    $this->post(route('interments.store'), intermentPayload($site, $wrongDecedent, $correctPlot))
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('cemetery.admin.sites.plots.profile.page', [
+            'municipality' => $this->gasan->slug,
+            'cemetery_site_id' => $site,
+            'plot_id' => $correctPlot,
+        ]));
+
+    $this->assertDatabaseHas('cemetery_interments', [
+        'decedent_id' => $wrongDecedent,
+        'plot_id' => $correctPlot,
+        'ended_at' => null,
+        'voided_at' => null,
+        'deleted_at' => null,
+    ]);
+    $this->assertDatabaseHas('cemetery_interments', ['id' => $interment, 'voided_at' => $voided->voided_at, 'deleted_at' => null]);
+
+    $this->post(route('interments.store'), intermentPayload($site, $wrongDecedent, $plot))
+        ->assertSessionHasErrors(['decedent_id' => 'This decedent already has an active interment record.']);
+    $this->assertDatabaseCount('cemetery_interments', 2);
 });
 
 it('rejects voiding ended voided or cross tenant interments', function () {

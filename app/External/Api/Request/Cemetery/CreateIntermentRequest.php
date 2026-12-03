@@ -21,7 +21,7 @@ use Illuminate\Validation\Validator;
  * sneak past the BR-1/BR-4 guards.
  *
  *   BR-1  Only AVAILABLE plots/slots accept an interment.
- *   BR-2  A decedent can have AT MOST ONE active (non-soft-deleted) interment.
+ *   BR-2  A decedent can have AT MOST ONE active interment (not ended, voided, or deleted).
  *   BR-4  Only a LEAF row can be interred into — never a parent container.
  */
 class CreateIntermentRequest extends FormRequest
@@ -56,19 +56,12 @@ class CreateIntermentRequest extends FormRequest
                         ->where('municipal_id', $municipalId)
                         ->where('registration_status', RegistrationStatus::VERIFIED->value)
                         ->whereNull('deleted_at')),
-                // BR-2 — reject if the decedent already has an ACTIVE interment.
-                // In the event-typed schema, "active" = "not soft-deleted"
-                // (exhumation / transfer soft-deletes the prior row).
+                // Ended and voided rows are kept for history and are not active.
                 Rule::unique('cemetery_interments', 'decedent_id')
-                    ->where(fn($q) => $q
+                    ->where(fn ($q) => $q
                         ->whereNull('ended_at')
                         ->whereNull('voided_at')
                         ->whereNull('deleted_at')),
-                // BR-2 — reject if the decedent already has an ACTIVE interment.
-                // In the event-typed schema, "active" = "not soft-deleted"
-                // (exhumation / transfer soft-deletes the prior row).
-                Rule::unique('cemetery_interments', 'decedent_id')
-                    ->where(fn($q) => $q->whereNull('deleted_at')),
             ],
 
             'plot_id' => [
