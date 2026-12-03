@@ -40,6 +40,16 @@ const publicWalking = {
         { start_id: 'junction', end_id: 'spur', points: [] },
     ],
 };
+const publicOverview = {
+    ...site,
+    boundary: [[121.849, 13.317], [121.851, 13.317], [121.851, 13.319], [121.849, 13.319]],
+    sections: [{ label: 'Section A', points: [[121.85, 13.3172], [121.8509, 13.3172], [121.8509, 13.3188], [121.85, 13.3188]] }],
+    pins: [
+        { label: 'Section A / Lot <2>', point: [121.85063, 13.3175] },
+        { label: 'Section A / Lot 1', point: [121.8504, 13.3183] },
+        { label: 'Section A / Apartment 1', point: [121.8504, 13.3183] },
+    ],
+};
 const reviewRows = [
     { id: 'pedro', preview: { name: 'Pedro Santos', site: site.name, section: 'Section A', plot: 'Lot 1', precision: 'Plot location', points: [[121.8504, 13.3183]], walkway_access_id: 'chapel' } },
     { id: 'maria', preview: { name: 'Maria Santos', site: site.name, section: 'Section A', plot: 'Lot 2', precision: 'Not mapped', points: [] } },
@@ -166,6 +176,8 @@ const server = createServer(async (req, res) => {
         }
         const publicLocator = url.pathname === locatorPath;
         const locatorReview = url.pathname === reviewPath;
+        const publicQuery = url.searchParams.get('q') ?? '';
+        const imageOnly = url.searchParams.has('image-only');
         if (url.pathname !== mapPath && !publicLocator && !locatorReview) {
             res.writeHead(204);
             return res.end();
@@ -184,11 +196,12 @@ const server = createServer(async (req, res) => {
                 errors: {},
                 ...(publicLocator && {
                     available: true,
-                    q: 'Pedro',
+                    q: publicQuery,
                     images: [{ ...fixtureReference, name: 'Approved site plan', category: 'clean' }],
                     more: false,
-                    walkingBySite: { [site.id]: publicWalking },
-                    results: [{
+                    cemeteries: [imageOnly ? { ...site, boundary: [], sections: [], pins: [] } : publicOverview],
+                    walkingBySite: imageOnly ? {} : { [site.id]: publicWalking },
+                    results: publicQuery ? [{
                         name: 'Pedro Santos',
                         site: site.name,
                         site_id: site.id,
@@ -204,7 +217,7 @@ const server = createServer(async (req, res) => {
                         precision: 'Plot location',
                         points: [[121.8506, 13.318]],
                         walkway_access_id: 'disconnected',
-                    }] : [])],
+                    }] : [])] : [],
                 }),
                 ...(locatorReview && {
                     municipality: municipality.slug,
@@ -698,17 +711,47 @@ try {
         await page.waitForFunction((selector, width) => document.querySelector(selector)?.width < width, {}, image, zoomedWidth);
     };
     const publicResult = (label) => `::-p-xpath(//aside[@aria-labelledby="locator-search-heading"]//button[.//span[normalize-space(.)="${label}"]])`;
+    const locationNotice = '#locator-burial-details [role="note"][aria-label="Map accuracy"]';
     const updateGps = (longitude) => page.evaluate(
         (lng) => window.locationMock.watchSuccess({ coords: { longitude: lng, latitude: 13.318, accuracy: 12 }, timestamp: Date.now() }),
         longitude,
     );
+    await page.goto(origin + locatorPath);
+    await page.waitForSelector('#locator-map-panel .leaflet-container', { visible: true });
+    await page.waitForSelector('.public-locator-boundary');
+    await page.waitForSelector('.public-locator-section');
+    await page.waitForSelector('.public-locator-gate');
+    await page.waitForSelector('.public-locator-landmark');
+    await page.waitForSelector(walkways);
+    assert.equal(await page.$('#locator-burial-details'), null);
+    assert.doesNotMatch(await page.$eval('body', (el) => el.innerText), /Pedro Santos|Maria Santos/);
+    assert.equal(await page.evaluate(() => window.locationMock.watches), 0);
+    const plotDot = '.public-locator-plot';
+    await page.locator(plotDot).click();
+    assert.equal(await page.$eval('.leaflet-popup-content', (el) => el.textContent), 'Section A / Lot <2>');
+    const group = '.public-locator-plot-cluster';
+    const overviewWidth = await page.$eval('img.leaflet-image-layer', (el) => el.width);
+    assert.match(await page.$eval(group, (el) => el.getAttribute('aria-label')), /2 mapped plots/);
+    await page.locator(group).click();
+    await page.waitForFunction((width) => document.querySelector('img.leaflet-image-layer')?.width > width, {}, overviewWidth);
+
+    await page.goto(origin + locatorPath + '?image-only');
+    await page.waitForSelector('#locator-map-panel img.leaflet-image-layer', { visible: true });
+    assert.equal(await page.$(plotDot), null);
+
     for (const areaOnly of [false, true]) {
-        await page.goto(origin + locatorPath + (areaOnly ? '?area' : ''));
+        await page.goto(origin + locatorPath + '?q=Pedro' + (areaOnly ? '&area' : ''));
         await page.locator(publicResult('Show on map')).click().catch((error) => {
             throw new Error('Public locator did not render: ' + errors.join('; '), { cause: error });
         });
         assert.equal(await page.evaluate(() => document.activeElement.id), 'locator-map-heading');
         assert.match(await page.$eval('#locator-burial-details', (el) => el.textContent), /Pedro Santos.*Lot 1/);
+        if (areaOnly) {
+            await page.waitForSelector(locationNotice, { visible: true });
+            assert.match(await page.$eval(locationNotice, (el) => el.textContent), /Exact location not yet mapped.*Section area only.*not the exact grave/);
+        } else {
+            assert.equal(await page.$(locationNotice), null, 'A mapped plot should not show an unmapped-location notice');
+        }
         assert.equal(await page.$eval('#locator-burial-details', (el) => getComputedStyle(el).borderLeftWidth), '0px');
         await page.waitForSelector('#locator-map-panel [aria-label^="Map orientation"]', { visible: true });
         await page.waitForFunction(() => Array.from(document.querySelectorAll('.leaflet-tooltip')).some((el) => el.textContent === 'Main Gate'));
@@ -754,15 +797,17 @@ try {
         await click('Stop tracking');
         await page.waitForSelector(connector, { hidden: true });
     }
-    await page.goto(origin + locatorPath + '?unmapped');
+    await page.goto(origin + locatorPath + '?q=Pedro&unmapped');
     await page.locator(publicResult('Show cemetery map')).click();
+    await page.waitForSelector(locationNotice, { visible: true });
+    assert.match(await page.$eval(locationNotice, (el) => el.textContent), /Exact location not yet mapped.*Cemetery Office/);
     await page.waitForSelector('.public-locator-gate', { visible: true });
     assert.equal(await page.$(connector), null, 'No destination line for an unmapped record');
     await click('Show walkways');
     await page.waitForSelector(walkways);
     assert.equal(await page.$(button('Show walking route')), null);
     await page.setViewport({ width: 1280, height: 850 });
-    await page.goto(origin + locatorPath + '?two');
+    await page.goto(origin + locatorPath + '?q=Santos&two');
     await page.waitForSelector('#locator-map-panel');
     const layout = await page.evaluate(() => {
         const search = document.querySelector('aside[aria-labelledby="locator-search-heading"]').getBoundingClientRect();
@@ -780,6 +825,9 @@ try {
     await page.waitForSelector(walkingRoute, { hidden: true });
     assert.match(await page.$eval('#locator-map-panel', (el) => el.textContent), /walking route to this location is not yet mapped/);
     assert.equal(await page.$$('.leaflet-container').then((maps) => maps.length), 1);
+    await click('Back to overview');
+    await page.waitForSelector('#locator-burial-details', { hidden: true });
+    await page.waitForSelector('.public-locator-boundary');
     await page.setViewport({ width: 320, height: 680, hasTouch: true });
     await page.goto(origin + mapPath);
     await click('Edit map');

@@ -3,9 +3,11 @@ import { MapPin, Search } from 'lucide-react';
 import { useRef, useState } from 'react';
 import '../Admin/Maps/cemetery-map.css';
 import type { WalkingGraph } from '../Admin/Maps/walking-network';
+import type { CemeteryOverview } from './locator-overview';
 import LocatorMap, { hasLocatorMap, LocationText, type Background, type Place } from './LocatorMap';
 export default function GraveLocator({
     available,
+    cemeteries,
     results,
     images,
     walkingBySite,
@@ -13,6 +15,7 @@ export default function GraveLocator({
     more,
 }: {
     available: boolean;
+    cemeteries: CemeteryOverview[];
     results: (Place & { site_id: string })[];
     images: Background[];
     walkingBySite: Record<string, WalkingGraph>;
@@ -20,13 +23,23 @@ export default function GraveLocator({
     more: boolean;
 }) {
     const [selected, setSelected] = useState<number | null>(null);
+    const [browseSiteId, setBrowseSiteId] = useState('');
     const mapHeading = useRef<HTMLHeadingElement>(null);
-    const place = selected === null ? undefined : results[selected];
-    const placeWalking = place && walkingBySite[place.site_id];
-    const canShowMap = place && hasLocatorMap(place, placeWalking);
+    const place = selected === null ? null : (results[selected] ?? null);
+    const imagesFor = (siteId: string) => images.filter((image) => image.site_id === siteId);
+    const site = place
+        ? cemeteries.find(({ id }) => id === place.site_id)
+        : (cemeteries.find(({ id }) => id === browseSiteId) ??
+          cemeteries.find((site) => hasLocatorMap(null, walkingBySite[site.id], site, imagesFor(site.id))) ??
+          cemeteries[0]);
+    const siteId = place?.site_id ?? site?.id ?? '';
+    const siteImages = imagesFor(siteId);
+    const walking = walkingBySite[siteId];
+    const canShowMap = hasLocatorMap(place, walking, site, siteImages);
 
     const selectResult = (index: number) => {
         setSelected(index);
+        setBrowseSiteId(results[index].site_id);
         if (window.matchMedia('(width < 64rem)').matches) {
             mapHeading.current?.focus({ preventScroll: true });
             mapHeading.current?.scrollIntoView({ block: 'start' });
@@ -40,7 +53,7 @@ export default function GraveLocator({
                     <header className="cemetery-map-heading">
                         <p className="font-semibold tracking-widest uppercase">Municipal cemetery</p>
                         <h1>Find a grave</h1>
-                        <p>Search by name to find a burial location. Only verified records from public cemeteries appear here.</p>
+                        <p>Explore the cemetery map or search by name to find a burial location.</p>
                     </header>
                     {!available ? (
                         <p role="status" className="cemetery-map-notice">
@@ -105,7 +118,12 @@ export default function GraveLocator({
                                                         <span className="mt-1 block text-xs font-semibold">
                                                             {result.points.length
                                                                 ? 'Show on map'
-                                                                : hasLocatorMap(result, walkingBySite[result.site_id])
+                                                                : hasLocatorMap(
+                                                                        result,
+                                                                        walkingBySite[result.site_id],
+                                                                        cemeteries.find(({ id }) => id === result.site_id),
+                                                                        imagesFor(result.site_id),
+                                                                    )
                                                                   ? 'Show cemetery map'
                                                                   : 'View details'}
                                                         </span>
@@ -122,22 +140,46 @@ export default function GraveLocator({
                                 className="min-w-0 overflow-hidden rounded-xl border border-(--map-border) bg-white"
                             >
                                 <div className="border-b border-(--map-border) px-4 py-3">
-                                    <h2 id="locator-map-heading" tabIndex={-1} ref={mapHeading} className="scroll-mt-20 font-semibold">
-                                        Cemetery map
-                                    </h2>
-                                    {place && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <h2 id="locator-map-heading" tabIndex={-1} ref={mapHeading} className="scroll-mt-20 font-semibold">
+                                            Cemetery map
+                                        </h2>
+                                        {place && (
+                                            <button type="button" className="cemetery-map-button min-h-11" onClick={() => setSelected(null)}>
+                                                Back to overview
+                                            </button>
+                                        )}
+                                    </div>
+                                    {place ? (
                                         <div id="locator-burial-details" className="mt-2 space-y-1 text-sm wrap-anywhere" aria-live="polite">
                                             <LocationText place={place} />
+                                        </div>
+                                    ) : (
+                                        <div className="mt-1 space-y-2 text-sm text-(--map-muted)">
+                                            {cemeteries.length > 1 ? (
+                                                <label className="flex flex-wrap items-center gap-2">
+                                                    Cemetery
+                                                    <select
+                                                        className="min-h-11 max-w-full rounded-md border border-(--map-border) bg-white px-2"
+                                                        value={siteId}
+                                                        onChange={(event) => setBrowseSiteId(event.target.value)}
+                                                    >
+                                                        {cemeteries.map(({ id, name }) => (
+                                                            <option key={id} value={id}>
+                                                                {name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </label>
+                                            ) : (
+                                                <p>{site?.name}</p>
+                                            )}
+                                            {!!site?.pins.length && <p>Select a dot for the plot label. Select a numbered group to zoom in.</p>}
                                         </div>
                                     )}
                                 </div>
                                 {canShowMap ? (
-                                    <LocatorMap
-                                        place={place}
-                                        images={images.filter((img) => img.site_id === place.site_id)}
-                                        walking={placeWalking}
-                                        scrollWheelZoom
-                                    />
+                                    <LocatorMap key={siteId} place={place} images={siteImages} walking={walking} overview={site} scrollWheelZoom />
                                 ) : (
                                     <div className="grid min-h-56 place-items-center bg-[#fafbf7] p-6 text-center lg:min-h-[28rem]">
                                         <div className="space-y-2 text-sm text-(--map-muted)">
@@ -145,9 +187,7 @@ export default function GraveLocator({
                                             <p>
                                                 {place
                                                     ? 'There is no map position for this burial yet.'
-                                                    : results.length
-                                                      ? 'Select a search result to view its location.'
-                                                      : 'Search for a name to find a burial location.'}
+                                                    : 'The map for this cemetery is not ready yet.'}
                                             </p>
                                         </div>
                                     </div>

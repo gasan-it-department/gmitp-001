@@ -121,7 +121,7 @@ afterEach(function () {
     Schema::dropIfExists('municipalities');
 });
 
-it('shows live verified interments and map pins only for visible cemetery locators', function () {
+it('shows the public cemetery overview and live verified interments only for visible sites', function () {
     $this->withoutVite();
     Schema::create('cemetery_map_backgrounds', function (Blueprint $t) {
         $t->ulid('id')->primary(); $t->ulid('municipal_id'); $t->ulid('cemetery_site_id'); $t->string('category'); $t->string('format');
@@ -141,11 +141,22 @@ it('shows live verified interments and map pins only for visible cemetery locato
     try {
         $tenant = $this->gasan->id;
         $site = intermentSite($tenant, 'Central');
-        $block = intermentBlock($tenant, intermentSection($tenant,$site,'A'), 'B');
+        $section = intermentSection($tenant, $site, 'A');
+        $block = intermentBlock($tenant, $section, 'B');
         $plot = intermentPlot($tenant,$site,$block,'BlueLot','occupied');
         $wall = intermentPlot($tenant,$site,$block,'Apartment 1','available','slotted');
         DB::table('cemetery_plots')->where('id',$plot)->update(['parent_plot_id'=>$wall]);
-        DB::table('cemetery_map_locations')->insert(['municipal_id'=>$tenant,'cemetery_site_id'=>$site,'kind'=>'plot','plot_id'=>$wall,'points'=>'[[121.85,13.31]]']);
+        $outline = [[121.84, 13.30], [121.87, 13.30], [121.87, 13.33], [121.84, 13.33]];
+        $sectionOutline = [[121.84, 13.30], [121.855, 13.30], [121.855, 13.32], [121.84, 13.32]];
+        $location = ['municipal_id' => $tenant, 'cemetery_site_id' => $site];
+        DB::table('cemetery_map_locations')->insert($location + ['kind' => 'site', 'points' => json_encode($outline)]);
+        DB::table('cemetery_map_locations')->insert($location + ['kind' => 'section', 'section_id' => $section, 'points' => json_encode($sectionOutline)]);
+        DB::table('cemetery_map_locations')->insert($location + ['kind' => 'plot', 'plot_id' => $wall, 'points' => '[[121.85,13.31]]']);
+        DB::table('cemetery_map_locations')->insert($location + ['kind' => 'plot', 'plot_id' => $plot, 'points' => '[[121.851,13.31]]']);
+        $hiddenSite = intermentSite($tenant, 'Unpublished cemetery');
+        DB::table('cemetery_map_locations')->insert([
+            'municipal_id' => $tenant, 'cemetery_site_id' => $hiddenSite, 'kind' => 'site', 'points' => json_encode($outline),
+        ]);
         $pedro = intermentVerifiedDecedent($tenant, 'Santos', 'Pedro');
         $record = intermentRecord($tenant, $pedro, $plot, '2020-01-01', ['historical_requester' => '{"name":"Private requester"}']);
         CemeteryWalkingNetwork::create([
@@ -166,9 +177,11 @@ it('shows live verified interments and map pins only for visible cemetery locato
         $base = '/'.$this->gasan->slug.'/cemetery';
         $review = $base.'/admin/sites/'.$site.'/locator-review';
         $url = $base.'/locator?q=ped';
-        $empty = fn (Assert $p) => $p->component('Cemetery/Public/GraveLocator')->has('results', 0)->has('walkingBySite', 0);
+        $empty = fn (Assert $p) => $p->component('Cemetery/Public/GraveLocator')->has('results', 0);
+        $hidden = fn (Assert $p) => $empty($p)->where('available', false)->has('cemeteries', 0)->has('walkingBySite', 0)->has('images', 0);
         expect(Schema::hasTable('cemetery_locator_publications'))->toBeFalse();
-        $this->get($url)->assertInertia($empty);
+        $this->get($base.'/locator')->assertInertia($hidden);
+        $this->get($url)->assertInertia($hidden);
         $user = intermentStaffUser();
         $user->municipal_id = $tenant;
         $this->actingAs($user);
@@ -178,6 +191,20 @@ it('shows live verified interments and map pins only for visible cemetery locato
             ->and($row['preview']['points'])->toBe([[121.85,13.31]])
             ->and($row['preview']['walkway_access_id'])->toBe('chapel');
         $this->post($review)->assertRedirect();
+        auth()->forgetGuards();
+        $this->assertGuest();
+        $this->get($base.'/locator')->assertInertia(fn (Assert $p) => $empty($p)
+            ->where('available', true)
+            ->where('q', '')
+            ->has('cemeteries', 1)
+            ->where('cemeteries.0.id', $site)
+            ->where('cemeteries.0.name', 'Central')
+            ->where('cemeteries.0.boundary', $outline)
+            ->where('cemeteries.0.sections', [['label' => 'A', 'points' => $sectionOutline]])
+            ->where('cemeteries.0.pins', [['point' => [121.85, 13.31], 'label' => 'A / B / Apartment 1']])
+            ->has("walkingBySite.$site.markers", 3)
+            ->has("walkingBySite.$site.walkways", 2));
+        $this->actingAs($user);
         $this->get($url)->assertInertia(fn(Assert $p) => $p->has('results',1)->where('results.0.name','Pedro Santos')->missing('results.0.historical_requester')->missing('results.0.registry_number'));
         $this->get($url)->assertInertia(fn (Assert $p) => $p
             ->where('results.0.walkway_access_id', 'chapel')
@@ -193,15 +220,19 @@ it('shows live verified interments and map pins only for visible cemetery locato
             ->missing("walkingBySite.$site.walkways.0.id")
             ->missing("walkingBySite.$site.plot_access"));
         DB::table('cemetery_map_locations')->where('plot_id', $wall)->update(['points' => '[[121.86,13.32]]']);
-        $this->get($url)->assertInertia(fn (Assert $p) => $p->where('results.0.points', [[121.86, 13.32]]));
-        DB::table('cemetery_map_locations')->where('plot_id', $wall)->delete();
+        $this->get($url)->assertInertia(fn (Assert $p) => $p->where('results.0.points', [[121.86, 13.32]])
+            ->where('cemeteries.0.pins.0.point', [121.86, 13.32]));
+        DB::table('cemetery_map_locations')->where('plot_id', $wall)->update(['points' => '[]']);
+        $this->get($url)->assertInertia(fn (Assert $p) => $p->where('results.0.precision', 'Section area only')
+            ->has('cemeteries.0.pins', 0));
+        DB::table('cemetery_map_locations')->where('section_id', $section)->delete();
         $this->get($url)->assertInertia(fn (Assert $p) => $p->where('results.0.precision', 'Not mapped')->has('results.0.points', 0)
             ->where('results.0.walkway_access_id', null)->has("walkingBySite.$site.walkways", 2));
         DB::table('cemetery_decedents')->where('id', $pedro)->update(['last_name' => 'Garcia']);
         $this->get($base.'/locator?q=Santos+Pedro')->assertInertia($empty);
         $this->get($base.'/locator?q=garcia+pedro')->assertInertia(fn (Assert $p) => $p->where('results.0.name', 'Pedro Garcia'));
         app()->instance('municipal_id', $this->boac->id);
-        $this->get('/'.$this->boac->slug.'/cemetery/locator?q=ped')->assertInertia($empty);
+        $this->get('/'.$this->boac->slug.'/cemetery/locator')->assertInertia($hidden);
         app()->instance('municipal_id', $tenant);
         $this->get($base.'/locator?q=BlueLot')->assertInertia($empty);
         $otherPlot = intermentPlot($tenant,$site,$block,'Lot 2','occupied');
@@ -226,12 +257,16 @@ it('shows live verified interments and map pins only for visible cemetery locato
         $publicImage->addMediaFromString(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII='))
             ->usingFileName('reference.png')->toMediaCollection('map_reference');
         $imageUrl = $base.'/locator/images/'.$publicImage->id;
+        $this->get($base.'/locator')->assertInertia(fn (Assert $p) => $p->has('images', 0));
         $this->patch($review.'/images/'.$publicImage->id, ['publish' => true])->assertRedirect();
+        $this->get($base.'/locator')->assertInertia(fn (Assert $p) => $empty($p)->has('images', 1)
+            ->where('images.0.name', 'Approved reference'));
         $this->get($imageUrl)->assertOk();
         DB::table('cemetery_interments')->where('id',$record)->update(['ended_at'=>now()]);
         $this->get($url)->assertInertia($empty);
         $this->delete($review)->assertRedirect();
-        $this->get($base.'/locator?q=Maria')->assertInertia(fn (Assert $p) => $empty($p)->where('available', false));
+        $this->get($base.'/locator')->assertInertia($hidden);
+        $this->get($base.'/locator?q=Maria')->assertInertia($hidden);
         $this->get($imageUrl)->assertNotFound();
         DB::table('cemetery_decedents')->where('first_name', 'Maria')->update(['last_name' => 'Reyes']);
         $staffPreviewUrl = route('cemetery-sites.map.background.file', [

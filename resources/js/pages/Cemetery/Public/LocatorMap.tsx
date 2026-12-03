@@ -1,9 +1,11 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { Info } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import '../Admin/Maps/cemetery-map.css';
 import { findWalkingRouteToMarker, walkwayPoints, type MapPoint, type WalkingGraph } from '../Admin/Maps/walking-network';
 import MapCompass from '../Components/MapCompass';
+import { addCemeteryOutlines, addPlotPins, latLng, plotPinColor, type CemeteryOverview } from './locator-overview';
 
 export type Place = {
     name: string;
@@ -31,10 +33,16 @@ const landmarkLabelZoom = 19;
 const walkwayColor = '#0f766e';
 const routeColor = '#15803d';
 const walkingPane = 'locatorWalking';
-const latLng = ([x, y]: MapPoint): L.LatLngTuple => [y, x];
+const selectionPane = 'locatorSelection';
 
-export function hasLocatorMap(place: Place, walking?: WalkingGraph | null): boolean {
-    return place.points.length > 0 || Boolean(walking?.walkways.length || walking?.markers.some(({ kind }) => kind !== 'junction'));
+export function hasLocatorMap(place: Place | null, walking?: WalkingGraph | null, overview?: CemeteryOverview, images: Background[] = []): boolean {
+    return Boolean(
+        place?.points.length ||
+            walking?.walkways.length ||
+            walking?.markers.some(({ kind }) => kind !== 'junction') ||
+            (overview && (overview.boundary.length >= 3 || overview.sections.some(({ points }) => points.length) || overview.pins.length)) ||
+            images.length,
+    );
 }
 
 function addOrientationMarkers(map: L.Map, markers: WalkingGraph['markers']) {
@@ -71,19 +79,36 @@ function addOrientationMarkers(map: L.Map, markers: WalkingGraph['markers']) {
 }
 
 export function LocationText({ place: p }: { place: Place }) {
+    const areaOnly = p.precision.endsWith(' area only');
+    const needsLocationNotice = p.precision === 'Not mapped' || areaOnly;
+
     return (
         <>
             <strong>{p.name}</strong>
             <p>{[p.birth && 'Born ' + p.birth, p.death && 'Died ' + p.death].filter(Boolean).join(' · ')}</p>
             <p>{[p.site, p.section, p.block, p.apartment, p.plot].filter(Boolean).join(' / ')}</p>
-            <p className="font-medium text-teal-800">
-                {p.precision === 'Not mapped' ? 'Exact location not yet mapped.' : p.precision}
-                {p.precision === 'Apartment location'
-                    ? ' · Use the niche label to find the compartment.'
-                    : p.precision.includes('area')
-                      ? ' · Exact plot location not verified.'
-                      : ''}
-            </p>
+            {needsLocationNotice ? (
+                <div
+                    role="note"
+                    aria-label="Map accuracy"
+                    className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950"
+                >
+                    <Info size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+                    <div className="min-w-0">
+                        <p className="font-semibold">Exact location not yet mapped.</p>
+                        <p className="mt-1">
+                            {areaOnly
+                                ? `${p.precision}. The map shows the general area, not the exact grave.`
+                                : 'Ask the Cemetery Office for help finding the grave using the burial details above.'}
+                        </p>
+                    </div>
+                </div>
+            ) : (
+                <p className="font-medium text-teal-800">
+                    {p.precision}
+                    {p.precision === 'Apartment location' && ' · Use the niche label to find the compartment.'}
+                </p>
+            )}
         </>
     );
 }
@@ -92,24 +117,28 @@ export default function LocatorMap({
     place,
     images,
     walking,
+    overview,
     scrollWheelZoom = false,
 }: {
-    place: Place;
+    place: Place | null;
     images: Background[];
     walking?: WalkingGraph | null;
+    overview?: CemeteryOverview;
     scrollWheelZoom?: boolean;
 }) {
     const node = useRef<HTMLDivElement>(null);
     const fitMap = useRef<((includePosition?: boolean) => void) | null>(null);
     const [walkingLayer] = useState(() => L.featureGroup());
-    const [showWalkways, setShowWalkways] = useState(false);
+    const [walkwayVisibility, setWalkwayVisibility] = useState<boolean | null>(null);
     const [showRoute, setShowRoute] = useState(false);
     const [selected, setSelected] = useState('');
     const [tracking, setTracking] = useState(false);
     const [status, setStatus] = useState('');
     const image = images.find((i) => i.url === selected) ?? images[0];
-    const hasPin = place.points.length === 1 && (place.precision === 'Plot location' || place.precision === 'Apartment location');
-    const accessId = hasPin ? place.walkway_access_id : null;
+    const exactLocation = place?.precision === 'Plot location' || place?.precision === 'Apartment location';
+    const hasPin = exactLocation && place?.points.length === 1;
+    const accessId = hasPin ? place?.walkway_access_id : null;
+    const showWalkways = walkwayVisibility ?? place === null;
     const { markers, walkways } = useMemo(() => {
         const markers = walking?.markers ?? [];
         const byId = new Map(markers.map((marker) => [marker.id, marker]));
@@ -121,41 +150,55 @@ export default function LocatorMap({
     const route = useMemo(() => (walking && accessId ? findWalkingRouteToMarker(walking, accessId) : null), [walking, accessId]);
 
     useEffect(() => {
-        if (!node.current || (!place.points.length && !markers.length && !walkways.length)) return;
-        const map = L.map(node.current, { maxZoom: 22, minZoom: 12, scrollWheelZoom });
-        map.createPane(walkingPane).style.zIndex = '350';
+        if (!node.current) return;
+        const points = place?.points.map(latLng) ?? [];
+        const markerPoints = markers.map(({ point }) => latLng(point));
+        const hasBoundary = overview && overview.boundary.length >= 3;
+        const fullBounds = L.latLngBounds([
+            ...points,
+            ...markerPoints,
+            ...walkways.flatMap((points) => points.map(latLng)),
+            ...(hasBoundary ? overview.boundary.map(latLng) : []),
+            ...(overview?.sections.flatMap(({ points }) => points.map(latLng)) ?? []),
+            ...(overview?.pins.map(({ point }) => latLng(point)) ?? []),
+        ]);
+        let imageBounds: L.LatLngBounds | undefined;
         if (image) {
             const [w, s, e, n] = image.bounds;
-            L.imageOverlay(
-                image.url,
-                [
-                    [s, w],
-                    [n, e],
-                ],
-                { pane: 'tilePane' },
-            ).addTo(map);
+            imageBounds = L.latLngBounds([s, w], [n, e]);
+            if (!hasBoundary || !fullBounds.isValid()) fullBounds.extend(imageBounds);
         }
+        if (!fullBounds.isValid()) return;
+        const map = L.map(node.current, { maxZoom: 22, minZoom: 12, scrollWheelZoom });
+        map.createPane(walkingPane).style.zIndex = '350';
+        map.createPane(selectionPane).style.zIndex = '460';
+        if (image && imageBounds) L.imageOverlay(image.url, imageBounds, { pane: 'tilePane' }).addTo(map);
+
+        const gate = markers.find(({ kind }) => kind === 'gate');
+        const focusBounds = points.length ? L.latLngBounds([...points, ...(gate ? [latLng(gate.point)] : markerPoints)]) : fullBounds;
+        map.fitBounds(focusBounds, { padding: [32, 32], maxZoom: 19 });
+
+        if (overview) addCemeteryOutlines(map, overview, points.length > 0);
         walkingLayer.addTo(map);
-        const points = place.points.map(([x, y]) => L.latLng(y, x));
-        const destination = hasPin ? points[0] : null;
+        const destination = hasPin ? L.latLng(points[0]) : null;
+        if (overview) addPlotPins(map, overview.pins, destination, points.length > 0);
+
+        const selection = { pane: selectionPane, color: '#9f1239', interactive: false };
         if (points.length === 1) {
-            L.circleMarker(points[0], { radius: 10, color: '#9f1239', fillOpacity: 0.85 }).addTo(map);
+            L.circleMarker(points[0], { ...selection, radius: hasPin ? 10 : 8, fillOpacity: hasPin ? 0.85 : 0.24 }).addTo(map);
         } else if (points.length > 1) {
-            L.polygon(points, { color: '#9f1239', fillOpacity: 0.12 }).addTo(map);
+            L.polygon(points, { ...selection, fillOpacity: 0.12 }).addTo(map);
         }
-        const overviewMarkers =
-            points.length && markers.some(({ kind }) => kind === 'gate') ? markers.filter(({ kind }) => kind === 'gate') : markers;
-        const overview = [...points, ...overviewMarkers.map(({ point: [x, y] }) => L.latLng(y, x))];
-        const overviewBounds = L.latLngBounds(overview.length ? overview : walkways.flat().map(latLng));
-        map.fitBounds(overviewBounds, { padding: [32, 32], maxZoom: 19 });
         addOrientationMarkers(map, markers);
-        const mapPoints = [...points, ...markers.map(({ point: [x, y] }) => L.latLng(y, x))];
+
         let currentPosition: L.LatLng | null = null;
         fitMap.current = (includePosition = true) => {
-            const bounds = L.latLngBounds(includePosition ? (currentPosition ? [...mapPoints, currentPosition] : mapPoints) : overview);
+            const area = includePosition && points.length ? L.latLngBounds([...points, ...markerPoints]) : focusBounds;
+            const bounds = L.latLngBounds(area.getSouthWest(), area.getNorthEast());
+            if (includePosition && currentPosition) bounds.extend(currentPosition);
             const walkingBounds = walkingLayer.getBounds();
             if (walkingBounds.isValid()) bounds.extend(walkingBounds);
-            map.fitBounds(bounds.isValid() ? bounds : overviewBounds, { padding: [32, 32], maxZoom: 19 });
+            map.fitBounds(bounds, { padding: [32, 32], maxZoom: 19 });
         };
         if (tracking) {
             let marker: L.CircleMarker | undefined;
@@ -164,7 +207,7 @@ export default function LocatorMap({
             map.on('locationfound', (event: L.LocationEvent) => {
                 currentPosition = event.latlng;
                 if (!marker) {
-                    marker = L.circleMarker(event.latlng, { radius: 7, color: '#fff', fillColor: '#2563eb', fillOpacity: 1 })
+                    marker = L.circleMarker(event.latlng, { pane: selectionPane, radius: 7, color: '#fff', fillColor: '#2563eb', fillOpacity: 1 })
                         .bindTooltip('My location')
                         .addTo(map);
                     accuracy = L.circle(event.latlng, { radius: event.accuracy, color: '#2563eb', weight: 1 }).addTo(map);
@@ -181,7 +224,9 @@ export default function LocatorMap({
                             .bringToBack();
                     }
                     map.setMinZoom(0);
-                    map.fitBounds(L.latLngBounds([...(points.length ? points : overview), event.latlng]), { padding: [24, 24], maxZoom: 19 });
+                    const area = points.length ? L.latLngBounds(points) : fullBounds;
+                    const bounds = L.latLngBounds(area.getSouthWest(), area.getNorthEast()).extend(event.latlng);
+                    map.fitBounds(bounds, { padding: [24, 24], maxZoom: 19 });
                 } else {
                     marker.setLatLng(event.latlng);
                     accuracy?.setLatLng(event.latlng).setRadius(event.accuracy);
@@ -205,7 +250,7 @@ export default function LocatorMap({
             fitMap.current = null;
             map.remove();
         };
-    }, [place, image, markers, walkways, walkingLayer, hasPin, scrollWheelZoom, tracking]);
+    }, [place, image, markers, walkways, walkingLayer, hasPin, overview, scrollWheelZoom, tracking]);
 
     useEffect(() => {
         walkingLayer.clearLayers();
@@ -240,10 +285,12 @@ export default function LocatorMap({
                 interactive: false,
             }).addTo(walkingLayer);
         }
-        if (walkingLayer.getBounds().isValid()) fitMap.current?.(false);
-    }, [route, showRoute, showWalkways, walkways, walkingLayer]);
+        if (place && walkingLayer.getBounds().isValid()) fitMap.current?.(false);
+    }, [place, route, showRoute, showWalkways, walkways, walkingLayer]);
 
-    if (!place.points.length && !markers.length && !walkways.length) return <p>No verified map position is available.</p>;
+    if (!hasLocatorMap(place, null, overview, images) && !markers.length && !walkways.length) {
+        return <p>No verified map position is available.</p>;
+    }
     return (
         <section aria-label="Location map">
             <div className="flex flex-wrap items-center gap-2 px-4 py-3">
@@ -266,7 +313,7 @@ export default function LocatorMap({
                         type="button"
                         aria-pressed={showWalkways}
                         className="cemetery-map-button min-h-11 border-slate-200 aria-pressed:ring-2 aria-pressed:ring-teal-700"
-                        onClick={() => setShowWalkways(!showWalkways)}
+                        onClick={() => setWalkwayVisibility(!showWalkways)}
                     >
                         Show walkways
                     </button>
@@ -316,10 +363,21 @@ export default function LocatorMap({
             </div>
             <footer className="cemetery-map-legend border-t border-slate-200 text-slate-600">
                 <div className="flex flex-wrap gap-x-4 gap-y-2">
-                    {place.points.length > 0 && (
+                    {!!place?.points.length && (
                         <span>
                             <i aria-hidden="true" className="bg-[#9f1239]" />
-                            {place.points.length === 1 ? 'Selected location' : 'Approximate area'}
+                            {exactLocation ? 'Selected location' : 'Approximate area'}
+                        </span>
+                    )}
+                    {!!overview?.pins.length && (
+                        <span>
+                            <i aria-hidden="true" style={{ backgroundColor: plotPinColor }} />
+                            Mapped plots
+                        </span>
+                    )}
+                    {overview?.sections.some(({ points }) => points.length > 0) && (
+                        <span>
+                            <span aria-hidden="true" className="h-0.5 w-4 rounded bg-[#547d9a]" /> Sections
                         </span>
                     )}
                     {markers.some(({ kind }) => kind === 'gate') && (
