@@ -2,6 +2,7 @@
 
 namespace App\External\Api\Controllers\Cemetery\Interments;
 
+use App\Core\Cemetery\Actions\GetAvailablePlotsAction;
 use App\Core\Cemetery\Actions\RecordIntermentAction;
 use App\Core\Cemetery\Dto\IntermentDto;
 use App\External\Api\Request\Cemetery\CreateIntermentRequest;
@@ -19,20 +20,31 @@ class StoreIntermentController extends Controller
 {
     public function __construct(
         private RecordIntermentAction $recordInterment,
+        private GetAvailablePlotsAction $getAvailablePlots,
     ) {}
 
     public function __invoke(CreateIntermentRequest $request): RedirectResponse
     {
         $municipality = app('current_municipality');
+        $validated = $request->validated();
+        $siteId = $validated['cemetery_site_id'] ?? null;
 
         $interment = $this->recordInterment->execute(
-            IntermentDto::fromRequest($request->validated())
+            IntermentDto::fromRequest($validated)
         );
 
-        if ($request->validated('cemetery_site_id')) {
+        if ($siteId && ! empty($validated['record_another']) && $this->getAvailablePlots->contains($interment->municipal_id, $siteId, $interment->plot_id)) {
+            return redirect()->route('cemetery.admin.sites.interments.create.page', [
+                'municipality' => $municipality->slug,
+                'cemetery_site_id' => $siteId,
+                'plot_id' => $interment->plot_id,
+            ])->with('success', 'Interment recorded. You can add another burial to this plot.');
+        }
+
+        if ($siteId) {
             return redirect()->route('cemetery.admin.sites.plots.profile.page', [
                 'municipality' => $municipality->slug,
-                'cemetery_site_id' => $request->validated('cemetery_site_id'),
+                'cemetery_site_id' => $siteId,
                 'plot_id' => $interment->plot_id,
             ])->with('success', 'Interment recorded successfully. Add a leaseholder from this Plot Profile when ready.');
         }

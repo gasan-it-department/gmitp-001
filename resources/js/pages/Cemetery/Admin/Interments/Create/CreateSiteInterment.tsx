@@ -30,6 +30,7 @@ interface Props {
     section_id: string | null;
     blocks: Pick<BlockLookup, 'id' | 'name'>[];
     available_plots: PlotListItem[];
+    target_plot: PlotListItem | null;
     type_options: SelectOption<PlotTypeValue>[];
     preselected_decedent_id: string | null;
 }
@@ -80,6 +81,7 @@ export default function CreateSiteInterment({
     section_id: sectionId,
     blocks,
     available_plots,
+    target_plot: targetPlot,
     type_options,
     preselected_decedent_id,
 }: Props) {
@@ -91,6 +93,7 @@ export default function CreateSiteInterment({
     const [historicalReference, setHistoricalReference] = useState('');
     const historicalSourceKey = `cemetery:historical-source:${site.id}`;
     const workspaceUrl = `${cemetery.admin.sites.workspace.page.url({ municipality: municipality.slug, cemetery_site_id: site.id })}?tab=interments`;
+    const returnUrl = targetPlot ? cemetery.admin.sites.plots.profile.page.url([municipality.slug, site.id, targetPlot.id]) : workspaceUrl;
     const registryUrl = cemetery.admin.decedents.list.page.url({ municipality: municipality.slug });
     const preselectedDecedent = decedents.find((decedent) => decedent.id === preselected_decedent_id);
 
@@ -98,7 +101,7 @@ export default function CreateSiteInterment({
     const { data, setData, post, transform, processing, errors, clearErrors } = useForm<CreateSiteIntermentForm>({
         cemetery_site_id: site.id,
         decedent_id: preselectedDecedent?.id ?? '',
-        plot_id: '',
+        plot_id: targetPlot?.id ?? '',
         historical: false,
         historical_source: '',
         historical_requester: { name: '', relationship: '', contact: '', address: '' },
@@ -114,7 +117,7 @@ export default function CreateSiteInterment({
         requesting_party_relationship: '',
         requester_is_leaseholder: false,
         leaseholder_consent_confirmed: false,
-        leaseholder_consent_method: 'not_applicable',
+        leaseholder_consent_method: targetPlot?.active_lease ? '' : 'not_applicable',
         leaseholder_consent_reference: '',
         service_request_notes: '',
         authorization_evidence: null,
@@ -142,7 +145,8 @@ export default function CreateSiteInterment({
         );
     }, [plotSearch, plotType, plotBlock, plots]);
     const selectedDecedent = decedents.find((decedent) => decedent.id === data.decedent_id) ?? null;
-    const selectedPlot = plots.find((plot) => plot.id === data.plot_id) ?? null;
+    const selectedPlot = targetPlot ?? plots.find((plot) => plot.id === data.plot_id) ?? null;
+    const canRecordAnother = targetPlot?.occupancy_mode === 'shared' && targetPlot.available_capacity > 1;
     const needsPendingDocumentAuthorization = selectedDecedent?.pending_documents ?? false;
     const needsLeaseholderConsent = Boolean(selectedPlot?.active_lease && !data.requester_is_leaseholder);
     const pendingDocumentAuthorizationComplete =
@@ -155,6 +159,14 @@ export default function CreateSiteInterment({
             data.leaseholder_consent_method !== '' &&
             data.leaseholder_consent_method !== 'not_applicable' &&
             data.leaseholder_consent_reference.trim() !== '');
+    const canConfirm =
+        !processing &&
+        !loadingPlots &&
+        selectedDecedent !== null &&
+        selectedPlot !== null &&
+        (data.historical
+            ? Boolean(data.historical_source)
+            : Boolean(data.interment_date) && requesterComplete && pendingDocumentAuthorizationComplete && leaseholderConsentComplete);
 
     const updateIntermentDate = (value: string) => {
         setData({
@@ -224,14 +236,17 @@ export default function CreateSiteInterment({
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        if (!selectedPlot || loadingPlots || processing || (data.historical && !data.historical_source)) return;
+        if (!canConfirm) return;
 
+        const recordAnother = canRecordAnother && (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'another';
         transform((values) => ({
             ...values,
+            ...(targetPlot && { record_another: recordAnother }),
             historical_source: values.historical ? [values.historical_source, historicalReference.trim()].filter(Boolean).join(' - ') : '',
         }));
         post('/api/interments/store', {
             headers: { 'X-Municipality-Slug': municipality.slug },
+            preserveState: 'errors',
             onSuccess: () => {
                 if (!data.historical) return;
 
@@ -255,9 +270,9 @@ export default function CreateSiteInterment({
                     description={`Assign a decedent to a plot or niche at ${site.name}.`}
                 >
                     <Button asChild variant="outline" className="h-11 border-[#cbd8cf] bg-white hover:bg-[#edf4ef]">
-                        <Link href={workspaceUrl}>
+                        <Link href={returnUrl}>
                             <ArrowLeft aria-hidden="true" />
-                            Back to interments
+                            {targetPlot ? 'Back to plot' : 'Back to interments'}
                         </Link>
                     </Button>
                 </CemeteryWorkspaceHeading>
@@ -337,11 +352,15 @@ export default function CreateSiteInterment({
                             <StepHeading
                                 id="interment-plots"
                                 step={2}
-                                title="Choose a plot or niche"
-                                description="Choose a section to see plots and niches with room for an interment."
+                                title={targetPlot ? 'Selected plot or niche' : 'Choose a plot or niche'}
+                                description={
+                                    targetPlot
+                                        ? 'This entry will be recorded against the plot you opened.'
+                                        : 'Choose a section to see plots and niches with room for an interment.'
+                                }
                             />
 
-                            {sections.length > 0 && (
+                            {!targetPlot && sections.length > 0 && (
                                 <div className="flex flex-wrap gap-2">
                                     <div className="min-w-0 flex-[1_1_10rem]">
                                         <label htmlFor="interment-plot-section" className={labelClass}>
@@ -383,7 +402,7 @@ export default function CreateSiteInterment({
                                 </div>
                             )}
 
-                            {sectionId && !loadingPlots && (
+                            {!targetPlot && sectionId && !loadingPlots && (
                                 <div className="flex flex-wrap items-end gap-2">
                                     <div className="min-w-0 flex-[2_1_13rem]">
                                         <SearchField
@@ -415,7 +434,15 @@ export default function CreateSiteInterment({
                                 </div>
                             )}
 
-                            {loadingPlots ? (
+                            {targetPlot ? (
+                                <div className="rounded-lg border border-[#dce2da] bg-[#edf4ef] p-3 text-sm wrap-anywhere">
+                                    <p className="font-semibold">{targetPlot.slot_label}</p>
+                                    <p className="mt-1 text-[#52665c]">{plotLocation(targetPlot) || 'No section or block recorded'}</p>
+                                    <p className="mt-1 text-xs text-[#52665c]">
+                                        {targetPlot.type_label} / Occupancy: {targetPlot.occupancy_label}
+                                    </p>
+                                </div>
+                            ) : loadingPlots ? (
                                 <p role="status" className="text-sm text-[#52665c]">
                                     Loading available plots...
                                 </p>
@@ -479,6 +506,7 @@ export default function CreateSiteInterment({
                         />
                         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#dce2da] bg-[#edf4ef] p-3 text-sm">
                             <input
+                                id="interment-historical"
                                 type="checkbox"
                                 className="mt-0.5 size-4 shrink-0 accent-[#1c5b50]"
                                 checked={data.historical}
@@ -902,28 +930,24 @@ export default function CreateSiteInterment({
                                 {selectedPlot && <dd className="mt-1 text-xs text-[#52665c]">{plotLocation(selectedPlot)}</dd>}
                             </div>
                         </dl>
-                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
                             <Button asChild variant="outline" className="h-11 border-[#cbd8cf] bg-white hover:bg-[#edf4ef]">
-                                <Link href={workspaceUrl}>Cancel</Link>
+                                <Link href={returnUrl}>Cancel</Link>
                             </Button>
-                            <Button
-                                type="submit"
-                                disabled={
-                                    processing ||
-                                    loadingPlots ||
-                                    !selectedDecedent ||
-                                    !selectedPlot ||
-                                    (data.historical
-                                        ? !data.historical_source
-                                        : !data.interment_date ||
-                                          !requesterComplete ||
-                                          !pendingDocumentAuthorizationComplete ||
-                                          !leaseholderConsentComplete)
-                                }
-                                className="h-11 bg-[#1c5b50] text-white hover:bg-[#16473e]"
-                            >
+                            <Button type="submit" disabled={!canConfirm} className="h-11 bg-[#1c5b50] text-white hover:bg-[#16473e]">
                                 {processing ? 'Saving...' : 'Confirm Interment'}
                             </Button>
+                            {canRecordAnother && (
+                                <Button
+                                    type="submit"
+                                    value="another"
+                                    variant="outline"
+                                    disabled={!canConfirm}
+                                    className="h-11 border-[#cbd8cf] bg-white hover:bg-[#edf4ef]"
+                                >
+                                    Save and add another
+                                </Button>
+                            )}
                         </div>
                     </section>
                 </form>
