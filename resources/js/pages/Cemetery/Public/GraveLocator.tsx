@@ -6,6 +6,7 @@ import type { WalkingGraph } from '../Admin/Maps/walking-network';
 import type { CemeteryOverview } from './locator-overview';
 import LocatorMap, { hasLocatorMap, LocationText, type Background, type Place, type StreetMap } from './LocatorMap';
 export default function GraveLocator({
+    municipality,
     available,
     cemeteries,
     results,
@@ -16,6 +17,7 @@ export default function GraveLocator({
     q,
     more,
 }: {
+    municipality: string;
     available: boolean;
     cemeteries: CemeteryOverview[];
     results: (Place & { site_id: string })[];
@@ -26,6 +28,8 @@ export default function GraveLocator({
     q: string;
     more: boolean;
 }) {
+    const isGasan = municipality === 'gasan-4905';
+    const title = isGasan ? 'GASAN MEMORIAL HERITAGE PARK' : 'Find a grave';
     const [selected, setSelected] = useState<number | null>(null);
     const [browseSiteId, setBrowseSiteId] = useState('');
     const mapHeading = useRef<HTMLHeadingElement>(null);
@@ -51,12 +55,13 @@ export default function GraveLocator({
     };
 
     return (
-        <PublicLayout title="Find a grave">
+        <PublicLayout title={title}>
             <section className="cemetery-map-workspace">
                 <div className="mx-auto max-w-screen-2xl">
                     <header className="cemetery-map-heading">
                         <p className="font-semibold tracking-widest uppercase">Municipal cemetery</p>
-                        <h1>Find a grave</h1>
+                        <h1>{title}</h1>
+                        {isGasan && <p className="font-semibold">Hanapin at alalahanin ang mga mahal sa buhay.</p>}
                         <p>Explore the cemetery map or search by name to find a burial location.</p>
                     </header>
                     {!available ? (
@@ -191,6 +196,7 @@ export default function GraveLocator({
                                         overview={site}
                                         streetMap={streetMap}
                                         viewBounds={viewBounds}
+                                        hideCompassOnMobile
                                         scrollWheelZoom
                                     />
                                 ) : (

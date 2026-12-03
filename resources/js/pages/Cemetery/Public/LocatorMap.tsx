@@ -133,6 +133,7 @@ export default function LocatorMap({
     overview,
     streetMap,
     viewBounds,
+    hideCompassOnMobile = false,
     scrollWheelZoom = false,
 }: {
     place: Place | null;
@@ -141,6 +142,7 @@ export default function LocatorMap({
     overview?: CemeteryOverview;
     streetMap?: StreetMap | null;
     viewBounds?: Background['bounds'] | null;
+    hideCompassOnMobile?: boolean;
     scrollWheelZoom?: boolean;
 }) {
     const node = useRef<HTMLDivElement>(null);
@@ -489,7 +491,9 @@ export default function LocatorMap({
             )}
             <div className="cemetery-map-canvas relative isolate lg:h-[clamp(26rem,55dvh,44rem)]">
                 <div ref={node} className="absolute inset-0 z-0" aria-label="Cemetery map canvas" />
-                <MapCompass />
+                <div className={hideCompassOnMobile ? 'hidden md:block' : undefined}>
+                    <MapCompass />
+                </div>
             </div>
             <footer className="cemetery-map-legend border-t border-slate-200 text-slate-600">
                 <div className="flex flex-wrap gap-x-4 gap-y-2">
