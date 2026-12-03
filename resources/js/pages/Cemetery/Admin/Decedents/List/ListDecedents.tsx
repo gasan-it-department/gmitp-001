@@ -19,6 +19,7 @@ import { DecedentsTable } from './Components/DecedentsTable';
 
 interface Props {
     decedents: PaginatedResponse<DecedentListItem>;
+    summary: { total: number; awaiting_plot: number; interred: number };
     filters: DecedentListFilters;
     registration_status_options: SelectOption<RegistrationStatusValue>[];
     identity_status_options: SelectOption<IdentityStatusValue>[];
@@ -28,14 +29,22 @@ interface Props {
 
 export default function ListDecedents({
     decedents,
+    summary,
     filters,
     registration_status_options,
     identity_status_options,
     vital_record_type_options,
     interment_status_options,
 }: Props) {
-    const rows = decedents.data;
     const { currentMunicipality } = usePage<{ currentMunicipality: Municipality }>().props;
+    const hasFilters = Boolean(
+        filters.search ||
+            filters.registration_status ||
+            filters.identity_status ||
+            filters.vital_record_type ||
+            filters.interment_status ||
+            filters.death_year,
+    );
 
     return (
         <AppLayout>
@@ -50,15 +59,13 @@ export default function ListDecedents({
                     </Button>
                 </DecedentWorkspaceHeading>
 
-                {/* Stat strip */}
-                <section aria-label="Registry summary" className="grid grid-cols-2 gap-2 sm:gap-3 @lg:grid-cols-3">
-                    <StatCard label="Total Records" value={decedents.meta.total ?? rows.length} tone="teal" />
-                    <StatCard
-                        label="Awaiting Plot (This Page)"
-                        value={rows.filter((r) => r.interment_status === 'unassigned' || r.interment_status === 'pending').length}
-                        tone="amber"
-                    />
-                    <StatCard label="Interred (This Page)" value={rows.filter((r) => r.interment_status === 'interred').length} tone="emerald" />
+                <section aria-label="Registry summary" className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2 sm:gap-3 @lg:grid-cols-3">
+                        <StatCard label="Total Records" value={summary.total} tone="teal" />
+                        <StatCard label="Awaiting Plot" value={summary.awaiting_plot} tone="amber" />
+                        <StatCard label="Currently Interred" value={summary.interred} tone="emerald" />
+                    </div>
+                    {hasFilters && <p className="text-sm text-[#52665c]">Counts reflect the current search and filters across all pages.</p>}
                 </section>
 
                 <DecedentsTable
