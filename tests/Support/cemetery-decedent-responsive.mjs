@@ -10,12 +10,14 @@ const manifest = JSON.parse(await readFile(path.join(build, 'manifest.json'), 'u
 const entry = manifest['resources/js/app.tsx'];
 const prefix = '/gasan-4905/cemetery/admin/decedents';
 const profilePath = prefix + '/profile/record-1';
+const correctionPath = prefix + '/record-1/correct';
 const sitesPath = '/gasan-4905/cemetery/admin/sites';
 const reportsPath = '/gasan-4905/cemetery/admin/reports';
 const workspacePath = sitesPath + '/site-1';
 const createIntermentPath = workspacePath + '/interments/create';
 const assignIntermentPath = '/gasan-4905/cemetery/admin/interments/assign/ready-0';
 const plotPath = workspacePath + '/plots/plot-1';
+const fixedPlotEntry = createIntermentPath + '?plot_id=plot-1';
 const closurePath = plotPath + '?scenario=closure';
 const occupancyUpdatePath = '/api/cemetery-sites/site-1/plots/plot-1/occupancy';
 const authorizationPath = '/gasan-4905/cemetery/admin/interments/fixture-closed/authorization';
@@ -23,6 +25,8 @@ const apartmentPath = workspacePath + '/plots/apartment-1';
 const identityChecks = [];
 let occupancyUpdate;
 let historicalInterment;
+let fixedPlotRemaining = 2;
+let correctionPayload;
 const municipality = { id: 'fixture', name: 'Gasan', slug: 'gasan-4905', settings: null };
 const options = {
     identity_status_options: [
@@ -234,11 +238,19 @@ const server = createServer(async (request, response) => {
                 }),
             );
         }
+        if (url.pathname === '/api/decedents/record-1/correct' && request.method === 'POST') {
+            const chunks = [];
+            for await (const chunk of request) chunks.push(chunk);
+            correctionPayload = await new Response(Buffer.concat(chunks), { headers: { 'Content-Type': request.headers['content-type'] } }).formData();
+            response.writeHead(303, { Location: profilePath });
+            return response.end();
+        }
         if (url.pathname === '/api/interments/store' && request.method === 'POST') {
             let body = '';
             for await (const chunk of request) body += chunk;
             historicalInterment = JSON.parse(body);
-            response.writeHead(303, { Location: plotPath });
+            if (historicalInterment.record_another) fixedPlotRemaining--;
+            response.writeHead(303, { Location: historicalInterment.record_another && fixedPlotRemaining > 0 ? fixedPlotEntry : plotPath });
             return response.end();
         }
         if (url.pathname === occupancyUpdatePath && request.method === 'PATCH') {
@@ -272,15 +284,19 @@ const server = createServer(async (request, response) => {
         }
         const report = url.pathname.startsWith(reportsPath + '/') ? reportFixtures.get(url.pathname.slice(reportsPath.length + 1)) : undefined;
         const reportPage = url.pathname === reportsPath ? 'Index' : report?.component;
-        if (!reportPage && ![prefix, prefix + '/register', profilePath, sitesPath, workspacePath, plotPath, apartmentPath, createIntermentPath, assignIntermentPath].includes(url.pathname)) {
+        if (!reportPage && ![prefix, prefix + '/register', profilePath, correctionPath, sitesPath, workspacePath, plotPath, apartmentPath, createIntermentPath, assignIntermentPath].includes(url.pathname)) {
             response.writeHead(204);
             return response.end();
         }
         const register = url.pathname.endsWith('/register');
         const profile = url.pathname === profilePath;
+        const correct = url.pathname === correctionPath;
         const listSites = url.pathname === sitesPath;
         const workspace = url.pathname === workspacePath;
         const createInterment = url.pathname === createIntermentPath;
+        const fixedPlot = url.searchParams.get('plot_id') === 'plot-1'
+            ? { ...intermentPlots[0], capacity: 3, available_capacity: fixedPlotRemaining, occupancy_label: `${3 - fixedPlotRemaining} / 3` }
+            : null;
         const intermentSections = url.searchParams.has('one-section') ? [section] : [section, southSection];
         const selectedSectionId = url.searchParams.get('section_id') ?? (intermentSections.length === 1 ? section.id : null);
         const assignInterment = url.pathname === assignIntermentPath;
@@ -303,7 +319,7 @@ const server = createServer(async (request, response) => {
                           ? 'Interments/Create/CreateSiteInterment'
                           : assignInterment
                             ? 'Interments/Assign/AssignDecedent'
-                            : 'Decedents/' + (register ? 'Register/RegisterDecedents' : profile ? 'Profile/DecedentProfile' : 'List/ListDecedents')),
+                            : 'Decedents/' + (register ? 'Register/RegisterDecedents' : profile ? 'Profile/DecedentProfile' : correct ? 'Correct/CorrectDecedent' : 'List/ListDecedents')),
             props: {
                 municipality,
                 currentMunicipality: municipality,
@@ -342,7 +358,8 @@ const server = createServer(async (request, response) => {
                     sections: intermentSections,
                     section_id: selectedSectionId,
                     blocks: [block, nicheBlock, southBlock].filter((block) => block.section.id === selectedSectionId),
-                    available_plots: intermentPlots.filter((plot) => plot.block.section.id === selectedSectionId),
+                    target_plot: fixedPlot,
+                    available_plots: fixedPlot ? [] : intermentPlots.filter((plot) => plot.block.section.id === selectedSectionId),
                     preselected_decedent_id: url.searchParams.get('decedent_id'),
                     type_options: [{ value: 'lawn_lot', label: 'Lawn lot' }, { value: 'apartment_niche', label: 'Apartment Niche' }],
                 }),
@@ -352,6 +369,9 @@ const server = createServer(async (request, response) => {
                     can_view_documents: !url.searchParams.has('viewer'),
                     can_manage_map: !url.searchParams.has('viewer'),
                     has_map_pin: url.searchParams.has('mapped'),
+                    record_interment: url.pathname !== plotPath || url.searchParams.has('viewer') ? null : url.searchParams.has('full')
+                        ? { url: null, unavailable_reason: 'This plot or niche is full.' }
+                        : { url: fixedPlotEntry, unavailable_reason: null },
                     type_options: [{ value: 'lawn_lot', label: 'Lawn lot' }],
                     status_options: [],
                     occupancy_mode_options: [{ value: 'single', label: 'Single' }, { value: 'shared', label: 'Shared' }],
@@ -403,7 +423,7 @@ const server = createServer(async (request, response) => {
                         unmapped_only: url.searchParams.get('interment_unmapped_only') === '1',
                     },
                 }),
-                ...(profile && {
+                ...((profile || correct) && {
                     abilities: { manage: true, correct: true, view_documents: !url.searchParams.has('viewer') },
                     document_type_options: [{ value: 'death_certificate', label: 'Death certificate' }],
                     decedent: {
@@ -415,6 +435,7 @@ const server = createServer(async (request, response) => {
                             last_name: records[1].full_name,
                             first_name: 'Fixture',
                             registration_status: 'verified',
+                            vital_record_type: 'death',
                             interment,
                             interment_history: [interment, pastInterment],
                             interment_readiness: { registration_verified: true, document_complete: true, requirements: [], missing: [] },
@@ -492,7 +513,7 @@ try {
     const searchByPlot = '#interment-plot-search';
     const sectionFilter = '#interment-plot-section';
     const blockFilter = '#interment-plot-block';
-    const historicalMode = '[aria-labelledby="interment-details"] input[type="checkbox"]';
+    const historicalMode = '#interment-historical';
     const sourceFilter = '#interment-historical-source';
     const sourceReference = '#interment-historical-reference';
     const registerSource = 'Handwritten cemetery register';
@@ -600,6 +621,35 @@ try {
     assert.equal(await page.$eval(sourceReference, (input) => input.value), '');
     console.log('PASS: historical source choice is saved and reused without repeating the reference.');
 
+    await page.setViewport({ width: 390, height: 800, hasTouch: true });
+    await page.goto(origin + plotPath + '?full');
+    await page.waitForFunction(() => document.body.textContent.includes('This plot or niche is full.'));
+    assert.equal(await page.$(`a[href="${fixedPlotEntry}"]`), null);
+    await page.goto(origin + plotPath);
+    await page.locator(`a[href="${fixedPlotEntry}"]`).click();
+    await page.waitForSelector(`${plotPicker} h2`, { visible: true });
+    assert.equal(await page.$(sectionFilter), null);
+    assert.match(await page.$eval(plotPicker, (panel) => panel.textContent), /Selected plot or niche.*Plot 12.*North Section.*Block 1/);
+    await page.waitForSelector(`.cemetery-workspace header a[href="${plotPath}"]`, { visible: true });
+    await page.locator(searchByName).fill('reg-001');
+    await page.locator(`${decedentPicker} button[aria-pressed]`).click();
+    await page.locator(historicalMode).click();
+    await page.locator(sourceReference).fill('Page 12');
+    await page.locator('#interment-historical-name').fill('Fixture Requester');
+    await assertNoOverflow(390, 'plot profile interment entry');
+    const saveAnother = `${review} button[value="another"]`;
+    await page.locator(saveAnother).click();
+    await page.waitForSelector(saveAnother, { hidden: true });
+    assert.equal(historicalInterment?.plot_id, 'plot-1');
+    assert.equal(historicalInterment?.record_another, true);
+    assert.equal(historicalInterment?.historical_requester.name, 'Fixture Requester');
+    assert.equal(await page.$(`${decedentPicker} button[aria-pressed="true"]`), null);
+    assert.match(await page.$eval(plotPicker, (panel) => panel.textContent), /Plot 12.*2 \/ 3/);
+    await page.locator(historicalMode).click();
+    assert.equal(await page.$eval(sourceReference, (input) => input.value), '');
+    assert.equal(await page.$eval('#interment-historical-name', (input) => input.value), '');
+    console.log('PASS: plot profile starts a fixed-plot interment, and saving another clears the previous details.');
+
     const siteOptions = '[aria-labelledby="assignment-sites"]';
     const selectedPerson = '[aria-labelledby="assignment-decedent"]';
     const continuationPath = createIntermentPath + '?decedent_id=ready-0';
@@ -619,6 +669,37 @@ try {
     await page.waitForSelector(`${siteOptions} p`, { visible: true });
     assert.equal(await page.$eval(`${siteOptions} p`, (message) => message.textContent), 'No active cemetery sites');
     console.log('PASS: responsive cemetery selection and decedent carried into the interment form.');
+
+    const correctionSubmit = '.decedent-workspace button[type="submit"]';
+    const evidenceFile = '[aria-labelledby="correction-evidence"] input[type="file"]';
+    for (const width of [320, 768, 1440]) {
+        await page.setViewport({ width, height: 800, hasTouch: width <= 768 });
+        await page.goto(origin + correctionPath);
+        await page.waitForSelector('#correction-proposed', { visible: true });
+        const current = await page.$eval('#correction-current', (title) => title.textContent);
+        assert.equal(current, 'Current Verified Values');
+        await page.waitForSelector('header a[href="' + profilePath + '"]', { visible: true });
+        await assertNoOverflow(width, 'decedent correction');
+    }
+    const editReason = '[aria-labelledby="correction-evidence"] textarea';
+    await page.locator('::-p-aria(Civil registry number)').fill('UPDATED-REF-123');
+    assert.equal(await page.$eval(correctionSubmit, (button) => button.disabled), true);
+    await page.locator(editReason).fill('Updated to match the civil register.');
+    assert.equal(await page.$eval(correctionSubmit, (button) => button.disabled), true);
+    await page.$eval(evidenceFile, (input) => {
+        const files = new DataTransfer();
+        files.items.add(new File(['%PDF-1.4'], 'fixture-evidence.pdf', { type: 'application/pdf' }));
+        input.files = files.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    assert.equal(await page.$eval(correctionSubmit, (button) => button.disabled), false);
+    await page.locator(correctionSubmit).click();
+    await page.waitForFunction((path) => location.pathname === path, {}, profilePath);
+    assert.equal(correctionPayload.get('changes[registry_number]'), 'UPDATED-REF-123');
+    assert.equal(correctionPayload.get('reason'), 'Updated to match the civil register.');
+    assert.equal(correctionPayload.get('version'), '1');
+    assert.equal(correctionPayload.get('evidence').name, 'fixture-evidence.pdf');
+    console.log('PASS: responsive correction layout and required reason and evidence.');
 
     for (const width of [320, 390, 768, 1024, 1366, 1440]) {
         await page.setViewport({ width, height: 800, hasTouch: width <= 1024 });

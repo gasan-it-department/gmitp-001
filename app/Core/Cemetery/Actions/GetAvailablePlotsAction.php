@@ -5,16 +5,39 @@ namespace App\Core\Cemetery\Actions;
 use App\Core\Cemetery\Enums\PlotOccupancyMode;
 use App\Core\Cemetery\Enums\PlotStatus;
 use App\Core\Cemetery\Models\Plot;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class GetAvailablePlotsAction
 {
     public function execute(string $municipalId, ?string $cemeterySiteId = null, ?string $sectionId = null): Collection
     {
-        return Plot::query()
-            ->select('cemetery_plots.*')
+        return $this->withOptionDetails($this->availableQuery($municipalId, $cemeterySiteId))
+            ->inInventoryOrder()
+            ->when($sectionId !== null, fn ($query) => $query->where('cemetery_sections.id', $sectionId))
+            ->get();
+    }
+
+    public function find(string $municipalId, string $cemeterySiteId, string $plotId): ?Plot
+    {
+        return $this->withOptionDetails($this->availableQuery($municipalId, $cemeterySiteId))->find($plotId);
+    }
+
+    public function contains(string $municipalId, string $cemeterySiteId, string $plotId): bool
+    {
+        return $this->availableQuery($municipalId, $cemeterySiteId)->whereKey($plotId)->exists();
+    }
+
+    private function withOptionDetails(Builder $query): Builder
+    {
+        return $query->select('cemetery_plots.*')
             ->with(['block.section', 'parent', 'activeLease'])
-            ->withCount(['interments' => fn ($query) => $query->active()])
+            ->withCount(['interments' => fn ($query) => $query->active()]);
+    }
+
+    private function availableQuery(string $municipalId, ?string $cemeterySiteId): Builder
+    {
+        return Plot::query()
             ->forMunicipality($municipalId)
             ->when($cemeterySiteId, fn ($query) => $query->where('cemetery_plots.cemetery_site_id', $cemeterySiteId))
             ->where(function ($query) {
@@ -36,9 +59,6 @@ class GetAvailablePlotsAction
                             and cemetery_interments.deleted_at is null
                         ) < cemetery_plots.capacity');
                 });
-            })
-            ->inInventoryOrder()
-            ->when($sectionId !== null, fn ($query) => $query->where('cemetery_sections.id', $sectionId))
-            ->get();
+            });
     }
 }

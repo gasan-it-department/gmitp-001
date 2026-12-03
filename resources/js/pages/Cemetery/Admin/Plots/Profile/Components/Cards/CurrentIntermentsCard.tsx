@@ -4,14 +4,24 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { PlotProfileInterment, PlotProfile as PlotProfileType } from '@/Core/Types/Cemetery/cemetery';
 import { MunicipalityType } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { Link } from '@inertiajs/react';
-import { ArrowRightLeft, MoreVertical, Users } from 'lucide-react';
+import { ArrowRightLeft, MoreVertical, Plus, Users } from 'lucide-react';
 import { useState } from 'react';
 import { CloseIntermentDialog } from '../../../../Interments/Components/CloseIntermentDialog';
 import { ReverseMoveDialog } from '../../../../Interments/Components/ReverseMoveDialog';
 import { VoidIntermentDialog } from '../../../../Interments/Components/VoidIntermentDialog';
 import { Detail, EmptyState, formatDate, profileCard, profileCardTitle } from '../Helpers';
 
-export function CurrentIntermentsCard({ plot, municipality }: { plot: PlotProfileType; municipality: MunicipalityType }) {
+export type PlotIntermentEntry = { url: string | null; unavailable_reason: string | null };
+
+export function CurrentIntermentsCard({
+    plot,
+    municipality,
+    recordInterment,
+}: {
+    plot: PlotProfileType;
+    municipality: MunicipalityType;
+    recordInterment: PlotIntermentEntry | null;
+}) {
     const [activeDialog, setActiveDialog] = useState<{ type: 'close' | 'void' | 'reverse'; interment: PlotProfileInterment } | null>(null);
 
     const renderActions = (interment: PlotProfileInterment) => (
@@ -63,12 +73,28 @@ export function CurrentIntermentsCard({ plot, municipality }: { plot: PlotProfil
                     <h2 className={profileCardTitle}>Currently Interred</h2>
                     <p className="text-sm text-slate-500">Active interments attached to this physical plot.</p>
                 </div>
-                {plot.can_accept_more && (
-                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                        Can still accept {plot.available_capacity}
-                    </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                    {plot.can_accept_more && !recordInterment?.unavailable_reason && (
+                        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                            Can still accept {plot.available_capacity}
+                        </span>
+                    )}
+                    {recordInterment?.url && (
+                        <Button asChild className="min-h-11 bg-[#1c5b50] text-white hover:bg-[#16473e]">
+                            <Link href={recordInterment.url}>
+                                <Plus aria-hidden="true" />
+                                Record Interment
+                            </Link>
+                        </Button>
+                    )}
+                </div>
             </div>
+
+            {recordInterment?.unavailable_reason && (
+                <p className="mb-4 rounded-lg border border-[#dce2da] bg-[#f5f6f1] p-3 text-sm text-[#52665c]">
+                    {recordInterment.unavailable_reason}
+                </p>
+            )}
 
             {plot.current_interments.length === 0 ? (
                 <EmptyState icon={<Users size={20} />} text="No active interments are recorded in this plot." />

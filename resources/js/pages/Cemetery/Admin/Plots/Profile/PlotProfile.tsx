@@ -19,7 +19,7 @@ import { CemeteryWorkspaceHeading } from '../../Components/CemeteryWorkspaceHead
 import { ActiveLeaseCard } from './Components/Cards/ActiveLeaseCard';
 import { ActivityCard } from './Components/Cards/ActivityCard';
 import { ChildNichesCard } from './Components/Cards/ChildNichesCard';
-import { CurrentIntermentsCard } from './Components/Cards/CurrentIntermentsCard';
+import { CurrentIntermentsCard, type PlotIntermentEntry } from './Components/Cards/CurrentIntermentsCard';
 import { DetailsCard } from './Components/Cards/DetailsCard';
 import { IntermentHistoryCard } from './Components/Cards/IntermentHistoryCard';
 import { ChangeOccupancyDialog } from './Components/Dialogs/ChangeOccupancyDialog';
@@ -34,6 +34,7 @@ interface Props {
     can_view_documents: boolean;
     can_manage_map: boolean;
     has_map_pin: boolean;
+    record_interment: PlotIntermentEntry | null;
     type_options: SelectOption<PlotTypeValue>[];
     status_options: PlotStatusOption[];
     occupancy_mode_options: SelectOption<Extract<PlotOccupancyModeValue, 'single' | 'shared'>>[];
@@ -46,6 +47,7 @@ export default function PlotProfile({
     can_view_documents,
     can_manage_map,
     has_map_pin,
+    record_interment,
     type_options,
     status_options,
     occupancy_mode_options,
@@ -220,7 +222,7 @@ export default function PlotProfile({
                                 <ChildNichesCard plot={plot} municipality={municipality} site={site} />
                             ) : (
                                 <>
-                                    <CurrentIntermentsCard plot={plot} municipality={municipality} />
+                                    <CurrentIntermentsCard plot={plot} municipality={municipality} recordInterment={record_interment} />
                                     <IntermentHistoryCard plot={plot} municipality={municipality.slug} canViewDocuments={can_view_documents} />
                                 </>
                             )}

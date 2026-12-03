@@ -674,6 +674,55 @@ it('offers pin editing only to map managers and uses the apartment pin for a nic
     }
 });
 
+it('offers recording from the plot profile only to authorized staff and eligible plots or niches', function () {
+    $tenant = $this->gasan->id;
+    $site = workspaceSite($tenant, 'CENTRAL');
+    $block = workspaceBlock($tenant, workspaceSection($tenant, $site, 'SECTION A'), 'GENERAL');
+    $lot = workspacePlot($tenant, $site, $block, 'LOT 1', 'available');
+    $maintenance = workspacePlot($tenant, $site, $block, 'LOT 2', 'maintenance');
+    $full = workspacePlot($tenant, $site, $block, 'LOT 3', 'occupied');
+    workspaceInterment($tenant, workspaceDecedent(), $full, '2026-06-20');
+    $parent = workspaceApartmentPlot($tenant, $site, $block, 'APARTMENT A', null, null, null, null, 'slotted', null, 1);
+    $niche = workspaceApartmentPlot($tenant, $site, $block, 'APARTMENT A', $parent, 1, 'R1', 'N1', 'single', 'available', 1);
+    $profile = fn (string $id) => route('cemetery.admin.sites.plots.profile.page', [
+        'municipality' => $this->gasan->slug,
+        'cemetery_site_id' => $site,
+        'plot_id' => $id,
+    ]);
+
+    $this->get($profile($lot))->assertOk()->assertInertia(fn (Assert $page) => $page->where('record_interment', null));
+
+    $user = new class extends User
+    {
+        public function can($abilities, $arguments = []): bool
+        {
+            return $abilities === 'cemetery.decedents.manage';
+        }
+
+        public function getMorphClass()
+        {
+            return 'user';
+        }
+    };
+    $user->setRawAttributes(['id' => (string) Str::ulid(), 'municipal_id' => $tenant]);
+    $this->actingAs($user);
+
+    foreach ([$lot, $niche] as $plotId) {
+        $this->get($profile($plotId))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('record_interment.url', route('cemetery.admin.sites.interments.create.page', [
+                'municipality' => $this->gasan->slug,
+                'cemetery_site_id' => $site,
+                'plot_id' => $plotId,
+            ]))
+            ->where('record_interment.unavailable_reason', null));
+    }
+    $this->get($profile($full))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('record_interment.url', null)->where('record_interment.unavailable_reason', 'This plot or niche is full.'));
+    $this->get($profile($maintenance))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('record_interment.url', null)->where('record_interment.unavailable_reason', 'This plot or niche is under maintenance.'));
+    $this->get($profile($parent))->assertOk()->assertInertia(fn (Assert $page) => $page->where('record_interment', null));
+});
+
 it('shows child niches for slotted apartment parent Plot profiles', function () {
     $site = workspaceSite($this->gasan->id, 'GASAN CENTRAL');
     $block = workspaceBlock(

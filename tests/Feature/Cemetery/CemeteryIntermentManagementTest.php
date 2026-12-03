@@ -555,6 +555,59 @@ it('loads available interment plots only for the selected section in inventory o
         ->has('available_plots', 0));
 });
 
+it('opens the interment form for one available plot in the current site', function () {
+    $tenant = $this->gasan->id;
+    $site = intermentSite($tenant, 'CENTRAL');
+    $block = intermentBlock($tenant, intermentSection($tenant, $site, 'SECTION A'), 'GENERAL');
+    $plot = intermentPlot($tenant, $site, $block, 'LOT 1', 'available');
+    intermentPlot($tenant, $site, $block, 'LOT 2', 'available');
+    $maintenance = intermentPlot($tenant, $site, $block, 'LOT 3', 'maintenance');
+    $parent = intermentPlot($tenant, $site, $block, 'APARTMENT A', null, 'slotted', 2, 'apartment_niche');
+    $sibling = intermentSite($tenant, 'ANNEX');
+    $siblingBlock = intermentBlock($tenant, intermentSection($tenant, $sibling, 'SECTION A'), 'GENERAL');
+    $siblingPlot = intermentPlot($tenant, $sibling, $siblingBlock, 'LOT 1', 'available');
+    $params = ['municipality' => $this->gasan->slug, 'cemetery_site_id' => $site];
+    $form = fn (string $plotId) => route('cemetery.admin.sites.interments.create.page', $params + ['plot_id' => $plotId]);
+
+    $this->get($form($plot))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('Cemetery/Admin/Interments/Create/CreateSiteInterment')
+        ->where('target_plot.id', $plot)
+        ->where('target_plot.block.section.name', 'SECTION A')
+        ->has('sections', 0)
+        ->has('available_plots', 0));
+
+    foreach ([$maintenance, $parent] as $blockedPlot) {
+        $this->get($form($blockedPlot))->assertRedirect(route('cemetery.admin.sites.plots.profile.page', $params + ['plot_id' => $blockedPlot]));
+    }
+    $this->get($form($siblingPlot))->assertNotFound();
+});
+
+it('starts another entry for the same shared plot only when space remains', function () {
+    $tenant = $this->gasan->id;
+    $site = intermentSite($tenant, 'CENTRAL');
+    $block = intermentBlock($tenant, intermentSection($tenant, $site, 'SECTION A'), 'GENERAL');
+    $plot = intermentPlot($tenant, $site, $block, 'LOT 1', 'available', 'shared', 2);
+    $first = intermentReadyDecedent($tenant, 'SANTOS', 'JUAN');
+    $second = intermentReadyDecedent($tenant, 'SANTOS', 'ANA');
+    $params = ['municipality' => $this->gasan->slug, 'cemetery_site_id' => $site, 'plot_id' => $plot];
+    $form = route('cemetery.admin.sites.interments.create.page', $params);
+    $profile = route('cemetery.admin.sites.plots.profile.page', $params);
+
+    $this->post(route('interments.store'), intermentPayload($site, $first, $plot, ['record_another' => true]))->assertRedirect($form);
+    $this->get($form)->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('target_plot.id', $plot)
+        ->where('target_plot.available_capacity', 1)
+        ->has('decedents', 1)
+        ->where('decedents.0.id', $second)
+        ->where('preselected_decedent_id', null));
+
+    $this->post(route('interments.store'), intermentPayload($site, $second, $plot, ['record_another' => true]))->assertRedirect($profile);
+    $this->get($form)->assertRedirect($profile);
+    $this->assertDatabaseCount('cemetery_interments', 2);
+    $this->assertDatabaseHas('cemetery_interments', ['decedent_id' => $first, 'plot_id' => $plot]);
+    $this->assertDatabaseHas('cemetery_interments', ['decedent_id' => $second, 'plot_id' => $plot]);
+});
+
 it('stores a Site-scoped interment without creating a Plot lease', function () {
     $site = intermentSite($this->gasan->id, 'GASAN CENTRAL');
     $block = intermentBlock($this->gasan->id, intermentSection($this->gasan->id, $site, 'NEW ANNEX'), 'GENERAL');

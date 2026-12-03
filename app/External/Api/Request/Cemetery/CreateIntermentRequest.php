@@ -113,6 +113,7 @@ class CreateIntermentRequest extends FormRequest
             ],
 
             'historical' => ['sometimes', 'boolean'],
+            'record_another' => ['sometimes', 'boolean'],
             'historical_requester' => [Rule::excludeIf(! $this->boolean('historical')), 'nullable', 'array:name,relationship,contact,address'],
             'historical_requester.name' => ['nullable', 'string', 'max:255'],
             'historical_requester.relationship' => ['nullable', 'string', 'max:100'],

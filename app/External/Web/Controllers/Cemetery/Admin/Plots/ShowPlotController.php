@@ -2,6 +2,7 @@
 
 namespace App\External\Web\Controllers\Cemetery\Admin\Plots;
 
+use App\Core\Cemetery\Actions\GetAvailablePlotsAction;
 use App\Core\Cemetery\Actions\Plots\GetPlotProfileAction;
 use App\Core\Cemetery\Actions\Sites\GetCemeterySiteAction;
 use App\Core\Cemetery\Enums\CemeterySiteStatus;
@@ -9,6 +10,8 @@ use App\Core\Cemetery\Enums\PlotOccupancyMode;
 use App\Core\Cemetery\Enums\PlotStatus;
 use App\Core\Cemetery\Enums\PlotTypes;
 use App\Core\Cemetery\Models\CemeteryMapLocation;
+use App\Core\Cemetery\Models\CemeterySite;
+use App\Core\Cemetery\Models\Plot;
 use App\External\Api\Resources\Cemetery\Plots\PlotProfileResource;
 use App\External\Api\Resources\Cemetery\Sites\CemeterySiteResource;
 use App\Http\Controllers\Controller;
@@ -20,6 +23,7 @@ class ShowPlotController extends Controller
     public function __construct(
         private GetCemeterySiteAction $getCemeterySite,
         private GetPlotProfileAction $getPlotProfile,
+        private GetAvailablePlotsAction $getAvailablePlots,
     ) {}
 
     public function __invoke(string $municipality, string $cemetery_site_id, string $plot_id): Response
@@ -45,6 +49,9 @@ class ShowPlotController extends Controller
             'can_view_documents' => (bool) $user?->can('cemetery.decedents.documents.view'),
             'can_manage_map' => $canManageMap,
             'has_map_pin' => $hasMapPin,
+            'record_interment' => ($user?->can('cemetery.decedents.manage') && $plot->occupancy_mode !== PlotOccupancyMode::SLOTTED)
+                ? $this->recordIntermentAction($site, $plot, $municipality)
+                : null,
             'type_options' => collect(PlotTypes::toOptions())
                 ->reject(fn (array $option) => $option['value'] === PlotTypes::APARTMENT_NICHE->value)
                 ->values()
@@ -58,5 +65,25 @@ class ShowPlotController extends Controller
                 ['value' => PlotOccupancyMode::SHARED->value, 'label' => PlotOccupancyMode::SHARED->label()],
             ],
         ]);
+    }
+
+    private function recordIntermentAction(CemeterySite $site, Plot $plot, string $municipality): array
+    {
+        $reason = match (true) {
+            $site->status !== CemeterySiteStatus::ACTIVE => 'This cemetery site is inactive.',
+            $plot->status === PlotStatus::MAINTENANCE => 'This plot or niche is under maintenance.',
+            $this->getAvailablePlots->contains($site->municipal_id, $site->id, $plot->id) => null,
+            $plot->status === PlotStatus::OCCUPIED || $plot->interments_count >= $plot->capacity => 'This plot or niche is full.',
+            default => 'This plot or niche is not available for interment.',
+        };
+
+        return [
+            'url' => $reason === null ? route('cemetery.admin.sites.interments.create.page', [
+                'municipality' => $municipality,
+                'cemetery_site_id' => $site->id,
+                'plot_id' => $plot->id,
+            ]) : null,
+            'unavailable_reason' => $reason,
+        ];
     }
 }
