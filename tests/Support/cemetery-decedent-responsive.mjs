@@ -312,6 +312,8 @@ const server = createServer(async (request, response) => {
         const assignInterment = url.pathname === assignIntermentPath;
         const plotProfile = url.pathname === plotPath || url.pathname === apartmentPath;
         const visitPage = Number(url.searchParams.get('page') ?? 1);
+        const registrySearch = url.searchParams.get('search');
+        const registrySummary = registrySearch ? { total: 0, awaiting_plot: 0, interred: 0 } : { total: 112, awaiting_plot: 28, interred: 81 };
         const reportScope = url.searchParams.get('scope') ?? 'assignable';
         const reportTotal = reportScope === 'containers' ? 0 : 1;
         const page = {
@@ -340,11 +342,12 @@ const server = createServer(async (request, response) => {
                 errors: {},
                 ...options,
                 vital_record_options: options.vital_record_type_options,
+                summary: registrySummary,
                 decedents: {
-                    data: url.searchParams.get('search') ? [] : records,
-                    meta: { current_page: visitPage, last_page: url.searchParams.get('search') ? 1 : 12, per_page: 10, total: 112 },
+                    data: registrySearch ? [] : records,
+                    meta: { current_page: visitPage, last_page: registrySearch ? 1 : 12, per_page: 10, total: registrySummary.total },
                 },
-                filters: { per_page: 10, search: url.searchParams.get('search') },
+                filters: { per_page: 10, search: registrySearch },
                 ...(report && {
                     filters: { per_page: 25, scope: reportScope, lifecycle_status: 'all', lease_state: 'all', expiring_within_days: 90 },
                     filter_options: { sites: [], sections: [], blocks: [] },
@@ -1054,13 +1057,19 @@ try {
     await page.waitForSelector('a[href$="/map?plot=plot-1"]', { visible: true });
 
     await page.goto(origin + prefix);
+    const summaryCards = '[aria-label="Registry summary"]';
+    const readSummary = () => page.$eval(summaryCards, (el) => Array.from(el.firstElementChild.children, (card) => card.lastElementChild.textContent));
+    await page.waitForSelector(summaryCards, { visible: true });
+    assert.deepEqual(await readSummary(), ['112', '28', '81']);
     await page.locator('::-p-xpath(//button[normalize-space(.)="Next"])').click();
     await page.waitForFunction(() => new URLSearchParams(location.search).get('page') === '2');
+    assert.deepEqual(await readSummary(), ['112', '28', '81']);
     await page.waitForSelector('[role="dialog"]', { hidden: true });
     await page.locator('input[type="search"]').fill('No match');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => new URLSearchParams(location.search).get('search') === 'No match');
     await page.waitForFunction(() => document.querySelector('.decedent-registry-cards h2')?.textContent === 'No matching decedent records');
+    assert.deepEqual(await readSummary(), ['0', '0', '0']);
 
     await page.setViewport({ width: 390, height: 800, hasTouch: true });
     await page.goto(origin + plotPath);

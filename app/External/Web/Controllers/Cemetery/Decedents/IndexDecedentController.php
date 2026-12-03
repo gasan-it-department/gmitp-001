@@ -20,9 +20,11 @@ class IndexDecedentController extends Controller
     public function __invoke(ListDecedentsRequest $request): Response
     {
         $filters = DecedentListFiltersDto::fromArray($request->filters());
+        ['records' => $records, 'summary' => $summary] = $this->listDecedents->execute(app('municipal_id'), $filters);
 
         return Inertia::render('Cemetery/Admin/Decedents/List/ListDecedents', [
-            'decedents' => DecedentListResource::collection($this->listDecedents->execute(app('municipal_id'), $filters)),
+            'decedents' => DecedentListResource::collection($records),
+            'summary' => $summary,
             'filters' => $filters->toArray(),
             'registration_status_options' => RegistrationStatus::toOptions(),
             'identity_status_options' => IdentityStatus::toOptions(),

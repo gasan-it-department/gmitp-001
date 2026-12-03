@@ -11,7 +11,8 @@ class ListDecedentsAction
 {
     private const FINAL_INTERMENT_STATUSES = ['exhumed', 'transferred_out'];
 
-    public function execute(string $municipalId, ?DecedentListFiltersDto $filters = null): LengthAwarePaginator
+    /** @return array{records: LengthAwarePaginator, summary: array{total: int, awaiting_plot: int, interred: int}} */
+    public function execute(string $municipalId, ?DecedentListFiltersDto $filters = null): array
     {
         $filters ??= new DecedentListFiltersDto(
             search: null,
@@ -22,8 +23,7 @@ class ListDecedentsAction
             deathYear: null,
         );
 
-        return Decedent::query()
-            ->with(['currentInterment.plot', 'latestInterment.plot', 'unidentifiedDetail'])
+        $matching = Decedent::query()
             ->where('municipal_id', $municipalId)
             ->when($filters->registrationStatus, fn (Builder $query, string $status) => $query
                 ->where('registration_status', $status))
@@ -43,23 +43,53 @@ class ListDecedentsAction
                 $query->whereDoesntHave('interments', fn (Builder $intermentQuery) => $intermentQuery->active());
 
                 if (in_array($status, self::FINAL_INTERMENT_STATUSES, true)) {
-                    $query->whereHas('interments', fn (Builder $intermentQuery) => $intermentQuery
-                        ->where('end_type', $status)
-                        ->whereNotNull('ended_at')
-                        ->whereNull('voided_at'));
+                    $query->whereHas('interments', fn (Builder $intermentQuery) => $this->finalInterments($intermentQuery, $status));
 
                     return;
                 }
 
-                $query->whereDoesntHave('interments', fn (Builder $intermentQuery) => $intermentQuery
-                    ->whereIn('end_type', self::FINAL_INTERMENT_STATUSES)
-                    ->whereNotNull('ended_at')
-                    ->whereNull('voided_at'));
+                $query->whereDoesntHave('interments', fn (Builder $intermentQuery) => $this->finalInterments($intermentQuery));
             })
-            ->when($filters->search !== null, fn (Builder $query) => $this->applySearch($query, $filters->search))
-            ->orderByDesc('date_of_registration')
-            ->paginate($filters->perPage)
-            ->withQueryString();
+            ->when($filters->search !== null, fn (Builder $query) => $this->applySearch($query, $filters->search));
+
+        $summary = $this->summarize($matching);
+
+        return [
+            'records' => $matching->with(['currentInterment.plot', 'latestInterment.plot', 'unidentifiedDetail'])
+                ->orderByDesc('date_of_registration')
+                ->paginate($filters->perPage, total: $summary['total'])
+                ->withQueryString(),
+            'summary' => $summary,
+        ];
+    }
+
+    /** @return array{total: int, awaiting_plot: int, interred: int} */
+    private function summarize(Builder $matching): array
+    {
+        // Existence flags count each decedent once, even with multiple historical burials.
+        $statuses = (clone $matching)->select('cemetery_decedents.id')->withExists([
+            'interments as has_active_interment' => fn (Builder $query) => $query->active(),
+            'interments as has_final_interment' => fn (Builder $query) => $this->finalInterments($query),
+        ]);
+
+        $counts = $matching->getConnection()->query()->fromSub($statuses->toBase(), 'matching_records')
+            ->selectRaw('COUNT(*) AS total')
+            ->selectRaw('COUNT(CASE WHEN has_active_interment THEN 1 END) AS interred')
+            ->selectRaw('COUNT(CASE WHEN NOT has_active_interment AND NOT has_final_interment THEN 1 END) AS awaiting_plot')
+            ->first();
+
+        return [
+            'total' => (int) $counts->total,
+            'awaiting_plot' => (int) $counts->awaiting_plot,
+            'interred' => (int) $counts->interred,
+        ];
+    }
+
+    private function finalInterments(Builder $query, ?string $status = null): Builder
+    {
+        return $query->whereIn('end_type', $status === null ? self::FINAL_INTERMENT_STATUSES : [$status])
+            ->whereNotNull('ended_at')
+            ->whereNull('voided_at');
     }
 
     private function applySearch(Builder $query, string $search): void

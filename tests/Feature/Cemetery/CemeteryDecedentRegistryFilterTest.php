@@ -319,6 +319,55 @@ it('filters interred and unassigned records and keeps query strings in paginatio
                 && str_contains((string) $url, 'death_year=2024')));
 });
 
+it('counts registry statuses across all pages with the same search and filters', function () {
+    $tenant = $this->gasan->id;
+    $site = registryFilterSite($tenant);
+    $block = registryFilterBlock($tenant, registryFilterSection($tenant, $site));
+    $plot = registryFilterPlot($tenant, $site, $block);
+    $seed = fn (array $values = []) => registryFilterDecedent($tenant, $values + ['last_name' => 'REYES']);
+
+    for ($i = 0; $i < 10; $i++) {
+        $seed(['date_of_registration' => '2024-04-01']);
+    }
+
+    $interred = $seed();
+    registryFilterInterment($tenant, $interred, $plot);
+    registryFilterInterment($tenant, $interred, $plot, ['voided_at' => now()]);
+    registryFilterInterment($tenant, $seed(), $plot, ['voided_at' => now()]);
+    foreach (['exhumed', 'transferred_out'] as $outcome) {
+        registryFilterInterment($tenant, $seed(), $plot, ['ended_at' => now(), 'end_type' => $outcome]);
+    }
+
+    $seed(['date_of_death' => '2023-01-01']);
+    $seed(['last_name' => 'CRUZ']);
+    $seed(['deleted_at' => now()]);
+    registryFilterDecedent($this->boac->id, ['last_name' => 'REYES']);
+
+    $get = fn (array $query = []) => $this->get(route('cemetery.admin.decedents.list.page', [
+        'municipality' => $this->gasan->slug,
+    ] + $query))->assertOk();
+    $get()->assertInertia(fn (Assert $page) => $page
+        ->where('summary', ['total' => 16, 'awaiting_plot' => 13, 'interred' => 1]));
+
+    $filters = ['search' => 'reyes', 'death_year' => 2024];
+    foreach ([1 => 10, 2 => 4] as $pageNumber => $pageCount) {
+        $get($filters + ['page' => $pageNumber])->assertInertia(fn (Assert $page) => $page
+            ->has('decedents.data', $pageCount)
+            ->where('decedents.meta.total', 14)
+            ->where('decedents.meta.current_page', $pageNumber)
+            ->where('summary', ['total' => 14, 'awaiting_plot' => 11, 'interred' => 1]));
+    }
+
+    $get($filters + ['interment_status' => 'interred'])->assertInertia(fn (Assert $page) => $page
+        ->where('summary', ['total' => 1, 'awaiting_plot' => 0, 'interred' => 1]));
+    $get($filters + ['interment_status' => 'unassigned'])->assertInertia(fn (Assert $page) => $page
+        ->where('summary', ['total' => 11, 'awaiting_plot' => 11, 'interred' => 0]));
+    $get($filters + ['interment_status' => 'exhumed'])->assertInertia(fn (Assert $page) => $page
+        ->where('summary', ['total' => 1, 'awaiting_plot' => 0, 'interred' => 0]));
+    $get(['search' => 'no match'])->assertInertia(fn (Assert $page) => $page
+        ->where('summary', ['total' => 0, 'awaiting_plot' => 0, 'interred' => 0]));
+});
+
 it('shows final cemetery outcomes separately from unassigned records', function () {
     $site = registryFilterSite($this->gasan->id);
     $block = registryFilterBlock($this->gasan->id, registryFilterSection($this->gasan->id, $site));
