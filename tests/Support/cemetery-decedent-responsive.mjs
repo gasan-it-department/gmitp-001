@@ -14,6 +14,7 @@ const correctionPath = prefix + '/record-1/correct';
 const sitesPath = '/gasan-4905/cemetery/admin/sites';
 const reportsPath = '/gasan-4905/cemetery/admin/reports';
 const workspacePath = sitesPath + '/site-1';
+const createPlotPath = workspacePath + '/plots/create';
 const createIntermentPath = workspacePath + '/interments/create';
 const assignIntermentPath = '/gasan-4905/cemetery/admin/interments/assign/ready-0';
 const plotPath = workspacePath + '/plots/plot-1';
@@ -27,6 +28,7 @@ let occupancyUpdate;
 let historicalInterment;
 let fixedPlotRemaining = 2;
 let correctionPayload;
+let plotRegistration;
 const municipality = { id: 'fixture', name: 'Gasan', slug: 'gasan-4905', settings: null };
 const options = {
     identity_status_options: [
@@ -238,6 +240,13 @@ const server = createServer(async (request, response) => {
                 }),
             );
         }
+        if (url.pathname === '/api/cemetery-sites/site-1/plots' && request.method === 'POST') {
+            let body = '';
+            for await (const chunk of request) body += chunk;
+            plotRegistration = { payload: JSON.parse(body), municipality: request.headers['x-municipality-slug'] };
+            response.writeHead(303, { Location: workspacePath });
+            return response.end();
+        }
         if (url.pathname === '/api/decedents/record-1/correct' && request.method === 'POST') {
             const chunks = [];
             for await (const chunk of request) chunks.push(chunk);
@@ -284,7 +293,7 @@ const server = createServer(async (request, response) => {
         }
         const report = url.pathname.startsWith(reportsPath + '/') ? reportFixtures.get(url.pathname.slice(reportsPath.length + 1)) : undefined;
         const reportPage = url.pathname === reportsPath ? 'Index' : report?.component;
-        if (!reportPage && ![prefix, prefix + '/register', profilePath, correctionPath, sitesPath, workspacePath, plotPath, apartmentPath, createIntermentPath, assignIntermentPath].includes(url.pathname)) {
+        if (!reportPage && ![prefix, prefix + '/register', profilePath, correctionPath, sitesPath, workspacePath, plotPath, createPlotPath, apartmentPath, createIntermentPath, assignIntermentPath].includes(url.pathname)) {
             response.writeHead(204);
             return response.end();
         }
@@ -293,6 +302,7 @@ const server = createServer(async (request, response) => {
         const correct = url.pathname === correctionPath;
         const listSites = url.pathname === sitesPath;
         const workspace = url.pathname === workspacePath;
+        const createPlot = url.pathname === createPlotPath;
         const createInterment = url.pathname === createIntermentPath;
         const fixedPlot = url.searchParams.get('plot_id') === 'plot-1'
             ? { ...intermentPlots[0], capacity: 3, available_capacity: fixedPlotRemaining, occupancy_label: `${3 - fixedPlotRemaining} / 3` }
@@ -309,6 +319,8 @@ const server = createServer(async (request, response) => {
                 'Cemetery/Admin/' +
                 (reportPage
                     ? 'Reports/' + reportPage
+                    : createPlot
+                    ? 'Plots/Create/CreatePlot'
                     : plotProfile
                     ? 'Plots/Profile/PlotProfile'
                     : listSites
@@ -344,6 +356,11 @@ const server = createServer(async (request, response) => {
                     summary: { ...counts, total: reportTotal, expired: 0, expiring_soon: 0, active: 1, no_active_lease: 0, interred: 1, unassigned: 0, authorized: 0, moved: 0, exhumed: 0, transferred_out: 0 },
                 }),
                 ...(listSites && { sites: [site] }),
+                ...(createPlot && {
+                    site,
+                    blocks: url.searchParams.has('no-blocks') ? [] : [block, southBlock],
+                    type_options: [{ value: 'lawn_lot', label: 'Lawn lot' }, { value: 'apartment_niche', label: 'Apartment Niche' }],
+                }),
                 ...(assignInterment && {
                     decedent: {
                         ...readyDecedents[0],
@@ -700,6 +717,34 @@ try {
     assert.equal(correctionPayload.get('version'), '1');
     assert.equal(correctionPayload.get('evidence').name, 'fixture-evidence.pdf');
     console.log('PASS: responsive correction layout and required reason and evidence.');
+
+    const registerPlot = '.cemetery-workspace button[type="submit"]';
+    const occupancyPreview = '[aria-labelledby="new-plot-details"] [role="status"]';
+    await page.goto(origin + createPlotPath + '?no-blocks');
+    await page.waitForSelector('#plot-block', { visible: true });
+    assert.equal(await page.$eval('#plot-block', (select) => select.disabled), true);
+    assert.match(await page.$eval('[aria-labelledby="new-plot-location"] [role="status"]', (hint) => hint.textContent), /Add an active section and block/);
+    for (const width of [320, 768, 1440]) {
+        await page.setViewport({ width, height: 800, hasTouch: width <= 768 });
+        await page.goto(origin + createPlotPath);
+        await page.waitForSelector('#plot-name', { visible: true });
+        assert.equal(await page.$eval(registerPlot, (button) => button.disabled), true);
+        assert.match(await page.$eval(occupancyPreview, (preview) => preview.textContent), /Single occupancy/);
+        await assertNoOverflow(width, 'manual plot registration');
+    }
+    await chooseFilter('#plot-block', 'North Section / Block 1');
+    await page.locator('#plot-name').fill('a1a');
+    assert.equal(await page.$eval('#plot-name', (input) => input.value), 'A1A');
+    await chooseFilter('#plot-type', 'Lawn lot');
+    await page.locator('#plot-capacity').fill('3');
+    assert.match(await page.$eval(occupancyPreview, (preview) => preview.textContent), /Shared occupancy.*Up to 3 active burials/);
+    await page.locator(registerPlot).click();
+    await page.waitForFunction((path) => location.pathname === path, {}, workspacePath);
+    assert.deepEqual(plotRegistration, {
+        municipality: municipality.slug,
+        payload: { block_id: block.id, name: 'A1A', type: 'lawn_lot', capacity: 3, area_sqm: '' },
+    });
+    console.log('PASS: responsive manual plot registration, occupancy preview, and exact plot code.');
 
     for (const width of [320, 390, 768, 1024, 1366, 1440]) {
         await page.setViewport({ width, height: 800, hasTouch: width <= 1024 });
