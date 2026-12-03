@@ -1210,7 +1210,7 @@ it('rejects Plot creation for sibling Blocks and inactive Sites', function () {
         ->assertNotFound();
 });
 
-it('creates a Plot inside the selected active Site and returns to its workspace', function () {
+it('creates separately named Plots inside the selected active Site and returns to its workspace', function () {
     $site = workspaceSite($this->gasan->id, 'GASAN CENTRAL');
     $block = workspaceBlock(
         $this->gasan->id,
@@ -1221,6 +1221,7 @@ it('creates a Plot inside the selected active Site and returns to its workspace'
     $response = $this->post(route('cemetery-sites.plots.store', [
         'cemetery_site_id' => $site,
     ]), workspacePlotPayload($block, [
+        'name' => 'A1A',
         'area_sqm' => '6.50',
     ]));
 
@@ -1233,7 +1234,17 @@ it('creates a Plot inside the selected active Site and returns to its workspace'
 
     expect($plot->cemetery_site_id)->toBe($site)
         ->and($plot->block_id)->toBe($block)
+        ->and($plot->name)->toBe('A1A')
         ->and($plot->area_sqm)->toBe('6.50');
+
+    $this->post(route('cemetery-sites.plots.store', ['cemetery_site_id' => $site]), workspacePlotPayload($block, [
+        'name' => 'A1B',
+        'capacity' => 3,
+    ]))->assertRedirect()->assertSessionHasNoErrors();
+
+    $this->assertDatabaseHas('cemetery_plots', ['name' => 'A1A', 'block_id' => $block, 'capacity' => 1, 'occupancy_mode' => 'single']);
+    $this->assertDatabaseHas('cemetery_plots', ['name' => 'A1B', 'block_id' => $block, 'capacity' => 3, 'occupancy_mode' => 'shared']);
+    $this->assertDatabaseCount('cemetery_plots', 2);
 });
 
 it('rejects apartment niche creation through the manual Plot form', function () {
