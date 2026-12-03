@@ -9,7 +9,9 @@ use App\Core\Cemetery\Models\CemeteryWalkingNetwork;
 use App\Core\Cemetery\Models\Decedent;
 use App\Core\Cemetery\Models\Interment;
 use App\Core\Cemetery\Models\Plot;
+use App\Core\Cemetery\Models\Section;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -118,6 +120,8 @@ class GraveLocatorController
     public function index(Request $request, string $municipality)
     {
         $visible = $this->sites()->where('locator_visible', true);
+        $sites = (clone $visible)->orderBy('name')->orderBy('id')->get(['id', 'name']);
+        $siteIds = $sites->modelKeys();
         $terms = $this->terms($request);
         $rows = $terms ? $this->search($this->records(clone $visible), $terms)
             ->with(['decedent', 'plot.parent', 'plot.block.section', 'plot.cemeterySite' => fn ($q) => $q
@@ -125,17 +129,9 @@ class GraveLocatorController
             ->limit(26)->get() : collect();
 
         $page = $rows->take(25)->filter(fn ($r) => $r->decedent && $r->plot?->cemeterySite);
-        $siteIds = $page->pluck('plot.cemetery_site_id')->unique()->all();
-        $targets = [];
-        foreach ($page as $record) {
-            foreach ($this->locationTargets($record->plot) as $kind => $id) {
-                if ($id) {
-                    $targets[$kind][$id] = $id;
-                }
-            }
-        }
-        $locations = $this->locations($siteIds, $targets);
-        [$walking, $access] = $this->locatorWalking($siteIds, array_values($targets['plot'] ?? []), clone $visible);
+        $plotIds = $page->map(fn (Interment $record) => $record->plot->parent_plot_id ?? $record->plot_id)->unique()->values()->all();
+        $locations = $this->locations($siteIds);
+        [$walking, $access] = $this->locatorWalking($siteIds, $plotIds, clone $visible);
         $results = $page->map(function (Interment $record) use ($locations, $access) {
             $site = $record->plot->cemeterySite;
 
@@ -144,7 +140,8 @@ class GraveLocatorController
         $images = $this->publicImages($municipality, $siteIds);
 
         return Inertia::render('Cemetery/Public/GraveLocator', ['municipality' => $municipality, 'results' => $results,
-            'available' => $visible->exists(), 'images' => $images, 'walkingBySite' => (object) $walking,
+            'available' => $sites->isNotEmpty(), 'images' => $images, 'walkingBySite' => (object) $walking,
+            'cemeteries' => $this->publicCemeteries($sites, $locations),
             'q' => $request->query('q', ''), 'more' => $rows->count() > 25])
             ->toResponse($request)->header('Cache-Control', 'private, no-store');
     }
@@ -175,28 +172,71 @@ class GraveLocatorController
         return ['plot' => $plot->parent_plot_id ?? $plot->id, 'block' => $plot->block_id, 'section' => $plot->block?->section_id];
     }
 
-    private function locations(array $siteIds, ?array $targets = null): array
+    private function locations(array $siteIds): array
     {
-        if (! $siteIds || $targets === []) {
+        if (! $siteIds) {
             return [];
         }
-        $query = CemeteryMapLocation::forMunicipality(app('municipal_id'))->whereIn('cemetery_site_id', $siteIds);
-        if ($targets !== null) {
-            $query->where(function (Builder $q) use ($targets) {
-                foreach ($targets as $kind => $ids) {
-                    $q->orWhere(fn (Builder $match) => $match->where('kind', $kind)->whereIn($kind.'_id', array_values($ids)));
-                }
-            });
-        }
+        $locations = CemeteryMapLocation::forMunicipality(app('municipal_id'))->whereIn('cemetery_site_id', $siteIds)
+            ->get(['cemetery_site_id', 'kind', 'section_id', 'block_id', 'plot_id', 'points']);
         $index = [];
-        foreach ($query->get() as $loc) {
+        foreach ($locations as $loc) {
             $kind = $loc->kind;
-            if (in_array($kind, ['plot', 'block', 'section'], true)) {
+            if ($kind === 'site') {
+                $index[$loc->cemetery_site_id]['boundary'] = $loc->points;
+            } elseif (in_array($kind, ['plot', 'block', 'section'], true)) {
                 $index[$loc->cemetery_site_id][$kind][$loc->{$kind.'_id'}] = $loc->points;
             }
         }
 
         return $index;
+    }
+
+    private function publicCemeteries(Collection $sites, array $locations): array
+    {
+        if ($sites->isEmpty()) {
+            return [];
+        }
+
+        $tenant = app('municipal_id');
+        $siteIds = $sites->modelKeys();
+        $mapped = CemeteryMapLocation::forMunicipality($tenant)->whereIn('cemetery_site_id', $siteIds);
+        $plots = Plot::forMunicipality($tenant)->whereIn('cemetery_site_id', $siteIds)
+            ->whereNull('parent_plot_id')
+            ->whereIn('id', (clone $mapped)->where('kind', 'plot')->whereJsonLength('points', 1)->select('plot_id'))
+            ->with([
+                'block' => fn ($q) => $q->forMunicipality($tenant)->select('id', 'name', 'section_id'),
+                'block.section' => fn ($q) => $q->forMunicipality($tenant)->select('id', 'cemetery_site_id', 'name'),
+            ])
+            ->get(['id', 'cemetery_site_id', 'block_id', 'name'])->groupBy('cemetery_site_id');
+        $sections = Section::forMunicipality($tenant)->whereIn('cemetery_site_id', $siteIds)
+            ->whereIn('id', $mapped->where('kind', 'section')->select('section_id'))
+            ->get(['id', 'cemetery_site_id', 'name'])->groupBy('cemetery_site_id');
+
+        return $sites->map(function (CemeterySite $site) use ($locations, $plots, $sections) {
+            $saved = $locations[$site->id] ?? [];
+
+            return [
+                'id' => $site->id,
+                'name' => $site->name,
+                'boundary' => $saved['boundary'] ?? [],
+                'sections' => $sections->get($site->id, collect())->map(fn (Section $section) => [
+                    'label' => $section->name,
+                    'points' => $saved['section'][$section->id] ?? [],
+                ])->filter(fn ($section) => $section['points'] !== [])->values()->all(),
+                'pins' => $plots->get($site->id, collect())->map(function (Plot $plot) use ($saved) {
+                    $points = $saved['plot'][$plot->id] ?? [];
+                    $section = $plot->block?->section;
+
+                    return count($points) === 1 ? [
+                        'point' => $points[0],
+                        'label' => implode(' / ', array_filter($section?->cemetery_site_id === $plot->cemetery_site_id
+                            ? [$section->name, $plot->block->name, $plot->name]
+                            : [$plot->name])),
+                    ] : null;
+                })->filter()->values()->all(),
+            ];
+        })->all();
     }
 
     private function publicPlace(Interment $record, CemeterySite $site, array $locations, array $access): array
