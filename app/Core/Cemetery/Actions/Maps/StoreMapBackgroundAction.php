@@ -7,6 +7,7 @@ use App\Core\Cemetery\Models\CemeteryMapBackground;
 use App\Core\Cemetery\Models\CemeterySite;
 use App\Core\Users\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StoreMapBackgroundAction
 {
@@ -62,6 +63,14 @@ class StoreMapBackgroundAction
             abort_if($b->local_only && ! app()->environment(['local', 'testing']), 403);
             abort_if($b->version !== $version, 409, 'Reference changed. Reload before activating.');
             if ($active) {
+                if ($b->format === 'image') {
+                    $path = $b->getFirstMedia('map_reference')?->getPath();
+                    if (! $path || ! is_file($path) || ! is_readable($path)) {
+                        throw ValidationException::withMessages([
+                            'background' => 'The background image file is unavailable on the server. Restore or upload the file again before activating it.',
+                        ]);
+                    }
+                }
                 CemeteryMapBackground::forMunicipality($tenant)->where('cemetery_site_id', $site)->where('category', $b->category)->where('active', true)->whereKeyNot($id)->update(['active' => false, 'version' => DB::raw('version + 1')]);
             }
             $b->update(['active' => $active, 'version' => $version + 1]);

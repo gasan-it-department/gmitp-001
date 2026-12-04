@@ -150,21 +150,10 @@ class GraveLocatorController
 
     public function image(string $municipality, string $image)
     {
-        $media = $this->images()->where('public_locator', true)->whereIn('cemetery_site_id', $this->sites()->where('locator_visible', true)->select('id'))->findOrFail($image)->getFirstMedia('map_reference');
-        abort_unless($media, 404);
-        $original = $media->getPath();
-        abort_unless(is_file($original), 404);
+        $file = $this->images()->where('public_locator', true)->whereIn('cemetery_site_id', $this->sites()->where('locator_visible', true)->select('id'))->findOrFail($image)->imageForDisplay();
+        abort_unless($file, 404);
 
-        $headers = ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'];
-        $conversion = CemeteryMapBackground::LOCATOR_CONVERSION;
-        if ($media->hasGeneratedConversion($conversion)) {
-            $optimized = $media->getPath($conversion);
-            if (is_file($optimized) && filesize($optimized) < $media->size) {
-                return response()->file($optimized, $headers + ['Content-Type' => 'image/webp']);
-            }
-        }
-
-        return response()->file($original, $headers);
+        return response()->file($file['path'], ['Content-Type' => $file['mime'], 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
     private function staffSite(Request $request, string $site)

@@ -120,9 +120,9 @@ class CemeteryMapController
         $background = CemeteryMapBackground::forMunicipality($tenant)->where('cemetery_site_id', $cemetery_site_id)->findOrFail($background_id);
         abort_if($background->local_only && ! app()->environment(['local', 'testing']), 404);
         abort_unless($background->active || $request->user()->can('cemetery.maps.manage'), 403);
-        $media = $background->getFirstMedia('map_reference');
-        abort_unless($media && is_file($media->getPath()), 404);
+        $file = $background->imageForDisplay($request->boolean('full_resolution'));
+        abort_unless($file, 404);
 
-        return response()->file($media->getPath(), ['Content-Type' => $media->mime_type, 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+        return response()->file($file['path'], ['Content-Type' => $file['mime'], 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 }
