@@ -27,6 +27,7 @@ const fixtureReference = {
     url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII=',
 };
 const fixtureStreetTile = Buffer.from(fixtureReference.url.split(',')[1], 'base64');
+let adminBackground = null;
 const fixtureStreetMap = { url: '/street-tiles/{z}/{x}/{y}.png', attribution: 'Fixture street map', maxNativeZoom: 19 };
 const publicWalking = {
     markers: [
@@ -93,7 +94,7 @@ const server = createServer(async (req, res) => {
             res.writeHead(404);
             return res.end();
         }
-        if (url.pathname.startsWith('/street-tiles/')) {
+        if (url.pathname.startsWith('/street-tiles/') || url.pathname === '/admin-reference.png') {
             res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' });
             return res.end(fixtureStreetTile);
         }
@@ -106,7 +107,15 @@ const server = createServer(async (req, res) => {
         if (url.pathname.startsWith('/api/gmitp-001-psgc/municipalities/')) {
             return json(res, [{ id: 1, name: 'Gasan', is_city: false }]);
         }
-        if (url.pathname === api) return json(res, { data: { targets: targets.filter((target) => target.kind !== 'plot'), locations: [...locations.values()], backgrounds: [] } });
+        if (url.pathname === api) return json(res, { data: { targets: targets.filter((target) => target.kind !== 'plot'), locations: [...locations.values()], backgrounds: adminBackground ? [adminBackground] : [] } });
+        if (url.pathname === api + '/backgrounds/admin-reference' && req.method === 'PATCH') {
+            let raw = '';
+            for await (const part of req) raw += part;
+            const body = JSON.parse(raw);
+            assert.equal(body.version, adminBackground.version);
+            adminBackground = { ...adminBackground, active: body.active, version: body.version + 1 };
+            return json(res, { data: true });
+        }
         const blockInventory = url.pathname.match(/\/blocks\/([^/]+)\/targets$/);
         if (blockInventory && url.pathname.startsWith(api)) {
             const blockId = blockInventory[1];
@@ -713,6 +722,32 @@ try {
     await page.waitForSelector('.cemetery-map-selection strong');
     assert.equal(await page.$(button('Edit map')), null, 'A URL cannot grant edit access');
     assert.equal(saveRequests.length, 4);
+
+    const adminImage = 'img.leaflet-image-layer[src*="admin-reference.png"]';
+    adminBackground = {
+        ...fixtureReference,
+        id: 'admin-reference', url: '/admin-reference.png', name: 'Editor site plan', file_name: 'reference.png',
+        category: 'clean', format: 'image', active: true, local_only: false, version: 1,
+    };
+    await page.goto(origin + mapPath);
+    await page.waitForSelector(adminImage, { visible: true });
+    assert.doesNotMatch(await page.$eval(adminImage, (image) => image.src), /full_resolution/);
+    await click('Layers');
+    await setChecked('Load full-resolution image', true);
+    await page.waitForSelector(adminImage + '[src*="full_resolution=1"]', { visible: true });
+    await setChecked('Load full-resolution image', false);
+    await page.waitForSelector(adminImage + ':not([src*="full_resolution"])', { visible: true });
+    await click('Edit map');
+    await page.locator('::-p-xpath(//summary[normalize-space(.)="Manage reference files"])').click();
+    await page.select('::-p-xpath(//label[starts-with(normalize-space(.),"Manage an uploaded file")]/select)', 'admin-reference');
+    const changeReason = page.locator('::-p-xpath(//label[normalize-space(.)="Background change reason"]/input)');
+    await changeReason.fill('Hide for editing');
+    await click('Deactivate background');
+    await page.waitForSelector(adminImage, { hidden: true });
+    await changeReason.fill('Show again');
+    await click('Activate background');
+    await page.waitForSelector(adminImage, { visible: true });
+    adminBackground = null;
 
     const connector = '.public-locator-connector';
     const walkways = '.public-locator-walkways';

@@ -157,6 +157,7 @@ export default function CemeteryMap({
     const [message, setMessage] = useState('');
     const [busy, setBusy] = useState(false);
     const [background, setBackground] = useState('none');
+    const [fullResolutionId, setFullResolutionId] = useState<string | null>(null);
     const [references, setReferences] = useState<string[]>([]);
     const [visible, setVisible] = useState<Record<string, boolean>>({ site: true, section: true, block: true, plot: true });
     const [locationRevision, setLocationRevision] = useState(0);
@@ -213,13 +214,14 @@ export default function CemeteryMap({
     };
     const reload = async () => {
         const response = await axios.get(url());
-        setData(response.data.data);
+        const next: Data = response.data.data;
+        setData(next);
         if (!loaded.current) {
-            const items: Background[] = response.data.data.backgrounds;
-            setBackground(items.find((b) => b.active && b.format === 'image')?.id || 'none');
-            setReferences(items.filter((b) => b.active && b.format === 'geojson').map((b) => b.id));
+            setBackground(next.backgrounds.find((b) => b.active && b.format === 'image')?.id ?? 'none');
+            setReferences(next.backgrounds.filter((b) => b.active && b.format === 'geojson').map((b) => b.id));
             loaded.current = true;
         }
+        return next;
     };
     const stopCaptureReading = () => {
         captureRequest.current++;
@@ -401,8 +403,11 @@ export default function CemeteryMap({
         if (selected) {
             if (selected.format === 'image') {
                 const [w, s, e, n] = selected.bounds;
+                const imageUrl = new URL(selected.url, window.location.origin);
+                imageUrl.searchParams.set('municipality', municipality.slug);
+                if (fullResolutionId === selected.id) imageUrl.searchParams.set('full_resolution', '1');
                 L.imageOverlay(
-                    `${selected.url}?municipality=${encodeURIComponent(municipality.slug)}`,
+                    imageUrl.href,
                     [
                         [s, w],
                         [n, e],
@@ -462,7 +467,7 @@ export default function CemeteryMap({
             if (!found?.points.length) map.current.fitBounds(siteBounds.current, { padding: [25, 25], maxZoom: 20, animate: false });
             fitted.current = true;
         }
-    }, [data, visible, background, draft, found, references, captureActive, targetsById, walkingNetwork]);
+    }, [data, visible, background, fullResolutionId, draft, found, references, captureActive, targetsById, walkingNetwork]);
     useEffect(() => {
         gps.current?.clearLayers();
         if (!fix || !gps.current) return;
@@ -885,6 +890,16 @@ export default function CemeteryMap({
                                         ))}
                                 </select>
                             </label>
+                            {data.backgrounds.some((b) => b.id === background && b.format === 'image') && (
+                                <label className="cemetery-map-layer-option">
+                                    <input
+                                        type="checkbox"
+                                        checked={fullResolutionId === background}
+                                        onChange={(event) => setFullResolutionId(event.target.checked ? background : null)}
+                                    />
+                                    <span>Load full-resolution image</span>
+                                </label>
+                            )}
                             <p>Changing the background does not change saved coordinates.</p>
                             {data.backgrounds.find((b) => b.id === background)?.local_only && (
                                 <p className="text-sm">Local reference only. Not approved for public use.</p>
@@ -1249,7 +1264,19 @@ export default function CemeteryMap({
                                                                 version: b.version,
                                                                 reason: backgroundReason,
                                                             });
-                                                            await reload();
+                                                            const updated = await reload();
+                                                            if (b.format === 'image') {
+                                                                if (!b.active) {
+                                                                    setBackground(b.id);
+                                                                } else {
+                                                                    const fallback = updated.backgrounds.find(
+                                                                        (item) => item.active && item.format === 'image',
+                                                                    );
+                                                                    setBackground((current) =>
+                                                                        current === b.id ? (fallback?.id ?? 'none') : current,
+                                                                    );
+                                                                }
+                                                            }
                                                             setBackgroundReason('');
                                                         } catch (error) {
                                                             fail(error);

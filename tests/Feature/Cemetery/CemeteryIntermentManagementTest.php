@@ -1,6 +1,7 @@
 <?php
 
 use App\Core\Cemetery\Actions\Decedents\GetDecedentProfileAction;
+use App\Core\Cemetery\Actions\Maps\StoreMapBackgroundAction;
 use App\Core\Cemetery\Models\CemeteryMapBackground;
 use App\Core\Cemetery\Models\CemeteryWalkingNetwork;
 use App\Core\Municipality\Models\Municipality;
@@ -126,6 +127,7 @@ it('shows the public cemetery overview and live verified interments only for vis
     Schema::create('cemetery_map_backgrounds', function (Blueprint $t) {
         $t->ulid('id')->primary(); $t->ulid('municipal_id'); $t->ulid('cemetery_site_id'); $t->string('category'); $t->string('format');
         $t->boolean('active'); $t->boolean('local_only'); $t->string('name'); $t->text('bounds')->nullable(); $t->string('attribution')->nullable();
+        $t->unsignedInteger('version')->default(1);
         $t->timestamps();
     });
     Schema::create('cemetery_map_locations', function (Blueprint $t) {
@@ -261,13 +263,29 @@ it('shows the public cemetery overview and live verified interments only for vis
             ->and(array_slice(getimagesize($media->getPath()), 0, 2))->toBe([3200, 1600])
             ->and(array_slice(getimagesize($media->getPath($conversion)), 0, 2))->toBe([2560, 1280]);
         $imageUrl = $base.'/locator/images/'.$publicImage->id;
+        $staffPreviewUrl = route('cemetery-sites.map.background.file', [
+            'cemetery_site_id' => $site, 'background_id' => $publicImage->id, 'municipality' => $this->gasan->slug,
+        ]);
+        $originalPreviewUrl = $staffPreviewUrl.(str_contains($staffPreviewUrl, '?') ? '&' : '?').'full_resolution=1';
+        $this->get($staffPreviewUrl)->assertOk()->assertHeader('Content-Type', 'image/webp');
+        $this->get($originalPreviewUrl)->assertOk()->assertHeader('Content-Type', 'image/png');
         $this->get($base.'/locator')->assertInertia(fn (Assert $p) => $p->has('images', 0));
         $this->patch($review.'/images/'.$publicImage->id, ['publish' => true])->assertRedirect();
         $this->get($base.'/locator')->assertInertia(fn (Assert $p) => $empty($p)->has('images', 1)
             ->where('images.0.name', 'Approved reference'));
         $this->get($imageUrl)->assertOk()->assertHeader('Content-Type', 'image/webp');
+        $actor = Mockery::mock(User::class)->makePartial();
+        $actor->municipal_id = $tenant;
+        $actor->shouldReceive('can')->with('cemetery.maps.manage')->andReturn(true);
+        $actor->shouldReceive('getMorphClass')->andReturn($user->getMorphClass());
+        $backgrounds = new StoreMapBackgroundAction;
+        $backgrounds->activate($tenant, $site, $publicImage->id, $actor, 1, false, 'Hide editor background');
+        $this->get($imageUrl)->assertOk()->assertHeader('Content-Type', 'image/webp');
+        $backgrounds->activate($tenant, $site, $publicImage->id, $actor, 2, true, 'Show editor background');
+        $this->get($imageUrl)->assertOk()->assertHeader('Content-Type', 'image/webp');
         Storage::disk('local')->delete($media->getPathRelativeToRoot($conversion));
         $this->get($imageUrl)->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->get($staffPreviewUrl)->assertOk()->assertHeader('Content-Type', 'image/png');
         DB::table('cemetery_interments')->where('id',$record)->update(['ended_at'=>now()]);
         $this->get($url)->assertInertia($empty);
         $this->delete($review)->assertRedirect();
@@ -275,9 +293,6 @@ it('shows the public cemetery overview and live verified interments only for vis
         $this->get($base.'/locator?q=Maria')->assertInertia($hidden);
         $this->get($imageUrl)->assertNotFound();
         DB::table('cemetery_decedents')->where('first_name', 'Maria')->update(['last_name' => 'Reyes']);
-        $staffPreviewUrl = route('cemetery-sites.map.background.file', [
-            'cemetery_site_id' => $site, 'background_id' => $publicImage->id, 'municipality' => $this->gasan->slug,
-        ]);
         $this->get($review.'?q=Maria')->assertInertia(fn (Assert $p) => $p
             ->where('siteName', 'Central')
             ->where('visible', false)
@@ -291,6 +306,11 @@ it('shows the public cemetery overview and live verified interments only for vis
         $this->post($review)->assertRedirect();
         $this->get($base.'/locator?q=Maria')->assertInertia(fn (Assert $p) => $p->has('results', 1)->where('results.0.name', 'Maria Reyes')->where('available', true));
         $this->get($imageUrl)->assertOk();
+        $backgrounds->activate($tenant, $site, $publicImage->id, $actor, 3, false, 'Hide editor background again');
+        Storage::disk('local')->delete($media->getPathRelativeToRoot());
+        expect(fn () => $backgrounds->activate($tenant, $site, $publicImage->id, $actor, 4, true, 'Try to restore background'))
+            ->toThrow(\Illuminate\Validation\ValidationException::class);
+        expect($publicImage->fresh()->active)->toBeFalse();
     } finally {
         $visibility->down();
         $migration->down();
