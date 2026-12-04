@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 
 class GraveLocatorController
@@ -153,7 +154,12 @@ class GraveLocatorController
         $file = $this->images()->where('public_locator', true)->whereIn('cemetery_site_id', $this->sites()->where('locator_visible', true)->select('id'))->findOrFail($image)->imageForDisplay();
         abort_unless($file, 404);
 
-        return response()->file($file['path'], ['Content-Type' => $file['mime'], 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+        return Storage::disk($file['disk'])->response($file['path'], null, [
+            'Content-Type' => $file['mime'],
+            'Content-Length' => (string) $file['size'],
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     private function staffSite(Request $request, string $site)

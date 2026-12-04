@@ -15,6 +15,7 @@ use App\External\Api\Request\Cemetery\Maps\SaveMapLocationRequest;
 use App\External\Api\Request\Cemetery\Maps\SaveWalkingNetworkRequest;
 use App\External\Api\Request\Cemetery\Maps\StoreMapBackgroundRequest;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class CemeteryMapController
 {
@@ -123,6 +124,11 @@ class CemeteryMapController
         $file = $background->imageForDisplay($request->boolean('full_resolution'));
         abort_unless($file, 404);
 
-        return response()->file($file['path'], ['Content-Type' => $file['mime'], 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+        return Storage::disk($file['disk'])->response($file['path'], null, [
+            'Content-Type' => $file['mime'],
+            'Content-Length' => (string) $file['size'],
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 }

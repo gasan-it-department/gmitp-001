@@ -2,6 +2,7 @@
 
 use App\Core\Cemetery\Actions\Decedents\GetDecedentProfileAction;
 use App\Core\Cemetery\Actions\Maps\StoreMapBackgroundAction;
+use App\Core\Cemetery\Dto\Maps\MapBackgroundDto;
 use App\Core\Cemetery\Models\CemeteryMapBackground;
 use App\Core\Cemetery\Models\CemeteryWalkingNetwork;
 use App\Core\Municipality\Models\Municipality;
@@ -128,6 +129,7 @@ it('shows the public cemetery overview and live verified interments only for vis
         $t->ulid('id')->primary(); $t->ulid('municipal_id'); $t->ulid('cemetery_site_id'); $t->string('category'); $t->string('format');
         $t->boolean('active'); $t->boolean('local_only'); $t->string('name'); $t->text('bounds')->nullable(); $t->string('attribution')->nullable();
         $t->unsignedInteger('version')->default(1);
+        $t->ulid('created_by')->nullable();
         $t->timestamps();
     });
     Schema::create('cemetery_map_locations', function (Blueprint $t) {
@@ -251,17 +253,20 @@ it('shows the public cemetery overview and live verified interments only for vis
         $this->get($base.'/locator/images/'.$image)->assertNotFound();
 
         Storage::fake('local');
+        config(['cemetery.map_disk' => 'local', 'media-library.queue_connection_name' => 'sync']);
         $publicImage = CemeteryMapBackground::query()->create([
             'municipal_id' => $tenant, 'cemetery_site_id' => $site, 'category' => 'satellite',
             'format' => 'image', 'name' => 'Approved reference', 'active' => true, 'local_only' => false,
             'bounds' => [121.84, 13.30, 121.86, 13.33],
         ]);
-        config(['media-library.queue_connection_name' => 'sync']);
         $media = $publicImage->addMedia(UploadedFile::fake()->image('reference.png', 3200, 1600))->toMediaCollection('map_reference');
         $conversion = CemeteryMapBackground::LOCATOR_CONVERSION;
         expect($media->fresh()->hasGeneratedConversion($conversion))->toBeTrue()
             ->and(array_slice(getimagesize($media->getPath()), 0, 2))->toBe([3200, 1600])
             ->and(array_slice(getimagesize($media->getPath($conversion)), 0, 2))->toBe([2560, 1280]);
+        expect($media->disk)->toBe('local');
+        $s3 = Storage::fake('s3');
+        config(['cemetery.map_disk' => 's3']);
         $imageUrl = $base.'/locator/images/'.$publicImage->id;
         $staffPreviewUrl = route('cemetery-sites.map.background.file', [
             'cemetery_site_id' => $site, 'background_id' => $publicImage->id, 'municipality' => $this->gasan->slug,
@@ -311,6 +316,44 @@ it('shows the public cemetery overview and live verified interments only for vis
         expect(fn () => $backgrounds->activate($tenant, $site, $publicImage->id, $actor, 4, true, 'Try to restore background'))
             ->toThrow(\Illuminate\Validation\ValidationException::class);
         expect($publicImage->fresh()->active)->toBeFalse();
+
+        $cloudImage = $backgrounds->execute($tenant, $site, $actor, new MapBackgroundDto([
+            'name' => 'Private S3 reference', 'category' => 'clean', 'format' => 'image', 'local_only' => false,
+            'bounds' => $publicImage->bounds,
+        ], UploadedFile::fake()->image('cloud-reference.png', 3200, 1600)));
+        $cloudMedia = $cloudImage->getFirstMedia('map_reference');
+        expect($cloudMedia->disk)->toBe('s3')
+            ->and($cloudMedia->conversions_disk)->toBe('s3');
+        $cloudPath = $cloudMedia->getPathRelativeToRoot();
+        $cloudConversion = $cloudMedia->getPathRelativeToRoot($conversion);
+        expect($cloudPath)->toBe("$tenant/cemetery/maps/$site/{$cloudImage->id}/{$cloudMedia->id}/cloud-reference.png");
+        $s3->assertExists([$cloudPath, $cloudConversion]);
+        Storage::disk('local')->assertMissing($cloudPath);
+
+        $cloudUrl = $base.'/locator/images/'.$cloudImage->id;
+        $cloudStaffUrl = route('cemetery-sites.map.background.file', [
+            'cemetery_site_id' => $site, 'background_id' => $cloudImage->id, 'municipality' => $this->gasan->slug,
+        ]);
+        $cloudOriginalUrl = $cloudStaffUrl.(str_contains($cloudStaffUrl, '?') ? '&' : '?').'full_resolution=1';
+        $this->get($cloudUrl)->assertNotFound();
+        $this->actingAs($actor);
+        $this->get($cloudStaffUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')
+            ->assertStreamedContent($s3->get($cloudConversion));
+        $this->get($cloudOriginalUrl)->assertOk()->assertHeader('Content-Type', 'image/png')
+            ->assertStreamedContent($s3->get($cloudPath));
+        $backgrounds->activate($tenant, $site, $cloudImage->id, $actor, 1, true, 'Activate cloud reference');
+        $this->patch($review.'/images/'.$cloudImage->id, ['publish' => true])->assertRedirect();
+        auth()->forgetGuards();
+        $this->assertGuest();
+        $this->get($cloudUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')
+            ->assertStreamedContent($s3->get($cloudConversion));
+        $s3->delete($cloudConversion);
+        $this->get($cloudUrl)->assertOk()->assertHeader('Content-Type', 'image/png')
+            ->assertStreamedContent($s3->get($cloudPath));
+        $this->actingAs($user);
+        $this->patch($review.'/images/'.$cloudImage->id, ['publish' => false])->assertRedirect();
+        $this->get($cloudUrl)->assertNotFound();
+        $s3->assertExists($cloudPath);
     } finally {
         $visibility->down();
         $migration->down();
