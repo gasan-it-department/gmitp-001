@@ -21,7 +21,7 @@ class StoreMapBackgroundAction
                 CemeterySite::forMunicipality($tenant)->where('status', 'active')->lockForUpdate()->findOrFail($site);
                 $background = CemeteryMapBackground::create([...$dto->attributes, 'municipal_id' => $tenant, 'cemetery_site_id' => $site, 'created_by' => $actor->id, 'active' => false, 'version' => 1]);
                 if ($dto->image) {
-                    $media = $background->addMedia($dto->image)->toMediaCollection('map_reference', 'local');
+                    $media = $background->addMedia($dto->image)->toMediaCollection('map_reference');
                 }
                 activity('cemetery_mapping')->performedOn($background)->causedBy($actor)->event('background_uploaded')->withProperties(['municipal_id' => $tenant, 'site_id' => $site, 'attribution' => $background->attribution])->log('Reference uploaded for preview; not activated');
 
@@ -63,13 +63,10 @@ class StoreMapBackgroundAction
             abort_if($b->local_only && ! app()->environment(['local', 'testing']), 403);
             abort_if($b->version !== $version, 409, 'Reference changed. Reload before activating.');
             if ($active) {
-                if ($b->format === 'image') {
-                    $path = $b->getFirstMedia('map_reference')?->getPath();
-                    if (! $path || ! is_file($path) || ! is_readable($path)) {
-                        throw ValidationException::withMessages([
-                            'background' => 'The background image file is unavailable on the server. Restore or upload the file again before activating it.',
-                        ]);
-                    }
+                if ($b->format === 'image' && ! $b->imageForDisplay(fullResolution: true)) {
+                    throw ValidationException::withMessages([
+                        'background' => 'The background image file is unavailable. Restore or upload the file again before activating it.',
+                    ]);
                 }
                 CemeteryMapBackground::forMunicipality($tenant)->where('cemetery_site_id', $site)->where('category', $b->category)->where('active', true)->whereKeyNot($id)->update(['active' => false, 'version' => DB::raw('version + 1')]);
             }

@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'map_disk' => env('CEMETERY_MAP_DISK', 'local'),
     'locator_view_bounds' => [
         // Approximate navigation extent [west, south, east, north], not a municipal boundary.
         'gasan-4905' => [121.78, 13.23, 121.99, 13.40],
