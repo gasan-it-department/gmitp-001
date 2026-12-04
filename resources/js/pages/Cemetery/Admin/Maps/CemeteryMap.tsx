@@ -3,7 +3,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import axios from 'axios';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Layers3, Maximize } from 'lucide-react';
+import { Layers3, LocateFixed, MapPin, Maximize } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import MapCompass from '../../Components/MapCompass';
 import { CemeteryMapSearch, type MapArea, type MapTarget } from './CemeteryMapSearch';
@@ -127,6 +127,9 @@ export default function CemeteryMap({
     canManage: boolean;
 }) {
     const canvas = useRef<HTMLDivElement>(null);
+    const mapPanel = useRef<HTMLElement>(null);
+    const toolsPanel = useRef<HTMLElement>(null);
+    const selectionPanel = useRef<HTMLDivElement>(null);
     const map = useRef<L.Map | null>(null);
     const layers = useRef<L.LayerGroup | null>(null);
     const gps = useRef<L.LayerGroup | null>(null);
@@ -269,6 +272,14 @@ export default function CemeteryMap({
         setPanelOpen(true);
         setPinToolsOpen(true);
     };
+    const focusStackedPanel = (panel: HTMLElement | null) => {
+        const mapRect = mapPanel.current?.getBoundingClientRect();
+        const toolsRect = toolsPanel.current?.getBoundingClientRect();
+        if (!panel || !mapRect || !toolsRect || toolsRect.top < mapRect.bottom) return;
+
+        panel.focus({ preventScroll: true });
+        panel.scrollIntoView({ block: 'start' });
+    };
     const locate = async (id: string, editPin = false) => {
         const request = ++locateRequest.current;
         cancelCapture();
@@ -282,6 +293,7 @@ export default function CemeteryMap({
             if (editPin && canManage) editPlot(result);
             if (result.points.length)
                 map.current?.fitBounds(L.latLngBounds(result.points.map(latLng)), { maxZoom: 21, padding: [50, 50], animate: false });
+            return result;
         } catch (error) {
             if (request === locateRequest.current) fail(error);
         }
@@ -878,7 +890,8 @@ export default function CemeteryMap({
                                 disabled={busy || captureActive || walkingDraft !== null}
                                 className="cemetery-map-button"
                                 onClick={() => {
-                                    if (editing !== Boolean(i) && canDiscardDraft()) {
+                                    if (editing !== Boolean(i)) {
+                                        if (!canDiscardDraft()) return;
                                         resetManualDraft();
                                         if (i) setArea(selectOnlyBlock(area));
                                         else {
@@ -888,6 +901,7 @@ export default function CemeteryMap({
                                         setEditing(Boolean(i));
                                         setPanelOpen(true);
                                     }
+                                    if (!i) focusStackedPanel(toolsPanel.current);
                                 }}
                             >
                                 {label}
@@ -997,7 +1011,7 @@ export default function CemeteryMap({
                     </div>
                 )}
                 <div className={captureActive ? 'cemetery-map-layout cemetery-map-layout--capturing' : 'cemetery-map-layout'}>
-                    <aside aria-label="Map tools" className="cemetery-map-tools">
+                    <aside ref={toolsPanel} tabIndex={-1} aria-label="Map tools" className="cemetery-map-tools">
                         <CemeteryMapSearch
                             areaOnly={editing}
                             hidden={editing && selectedTarget?.kind === 'plot' && !linkingPlotAccess}
@@ -1013,22 +1027,70 @@ export default function CemeteryMap({
                                 locateRequest.current++;
                                 setFound(null);
                             }}
-                            onSelect={(id) => void locate(id)}
+                            onSelect={async (id) => {
+                                const result = await locate(id);
+                                if (result) focusStackedPanel(result.points.length ? mapPanel.current : selectionPanel.current);
+                            }}
                         />
-                        <button type="button" className="map-panel-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
-                            {panelOpen ? 'Hide' : 'Show'} {editing ? 'editing tools' : 'results and location'}
-                        </button>
-                        <div className={'map-task-body ' + (panelOpen ? '' : 'map-task-collapsed')}>
+                        {editing && (
+                            <button type="button" className="map-panel-toggle" aria-expanded={panelOpen} onClick={() => setPanelOpen(!panelOpen)}>
+                                {panelOpen ? 'Hide' : 'Show'} editing tools
+                            </button>
+                        )}
+                        <div className={'map-task-body ' + (editing && !panelOpen ? 'map-task-collapsed' : '')}>
                             {!editing && (
-                                <div className="cemetery-map-selection" aria-live="polite">
+                                <div
+                                    ref={selectionPanel}
+                                    tabIndex={-1}
+                                    className="cemetery-map-selection"
+                                    data-selected={Boolean(found)}
+                                    aria-live="polite"
+                                >
                                     {found ? (
                                         <>
-                                            <strong>{found.label}</strong>
-                                            <p>{[found.section_name, found.block_name].filter(Boolean).join(' / ')}</p>
-                                            <p>{found.message}</p>
-                                            {found.occupants.length > 0 && <p>Current record: {found.occupants.join(', ')}</p>}
-                                            <label className="mt-2 inline-flex min-h-9 items-center gap-2">
+                                            <strong className="block text-base wrap-anywhere">{found.label}</strong>
+                                            {(found.section_name || found.block_name) && (
+                                                <p className="wrap-anywhere">{[found.section_name, found.block_name].filter(Boolean).join(' / ')}</p>
+                                            )}
+                                            <p className="cemetery-map-selection-status" data-precision={found.precision}>
+                                                <MapPin aria-hidden="true" className="shrink-0" size={16} />
+                                                <span>{found.message}</span>
+                                            </p>
+                                            {found.occupants.length > 0 && (
+                                                <p className="wrap-anywhere">
+                                                    <span className="block font-semibold">Interred here</span>
+                                                    {found.occupants.join(', ')}
+                                                </p>
+                                            )}
+                                            {canManage && (
+                                                <div className="mt-3">
+                                                    <div role="group" aria-label="Plot pin actions" className="grid grid-cols-2 gap-2">
+                                                        <button
+                                                            type="button"
+                                                            className="min-h-11 bg-blue-700"
+                                                            onClick={() => {
+                                                                editPlot(found);
+                                                                focusStackedPanel(toolsPanel.current);
+                                                            }}
+                                                        >
+                                                            Edit plot pin
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            className="min-h-11"
+                                                            disabled={!loaded.current || captureActive || busy || walkingDraft !== null}
+                                                            aria-describedby="cemetery-map-capture-hint"
+                                                            onClick={startCapture}
+                                                        >
+                                                            Capture Plot Location
+                                                        </button>
+                                                    </div>
+                                                    <p id="cemetery-map-capture-hint">Confirm the record against the grave marker before using GPS.</p>
+                                                </div>
+                                            )}
+                                            <label className="cemetery-map-selection-path flex items-center gap-2">
                                                 <input
+                                                    className="size-4 shrink-0"
                                                     type="checkbox"
                                                     checked={showPath}
                                                     disabled={busy || captureActive || walkingDraft !== null}
@@ -1047,33 +1109,18 @@ export default function CemeteryMap({
                                                           : walkingNotice}
                                                 </p>
                                             )}
-                                            {canManage && (
-                                                <div className="mt-2 space-y-2">
-                                                    <button type="button" className="min-h-11" onClick={() => editPlot(found)}>
-                                                        Edit plot pin
-                                                    </button>
-                                                    <p>Confirm the record against the marker on-site before capturing.</p>
-                                                    <button
-                                                        type="button"
-                                                        className="min-h-11"
-                                                        disabled={!loaded.current || captureActive || busy || walkingDraft !== null}
-                                                        onClick={startCapture}
-                                                    >
-                                                        Capture Plot Location
-                                                    </button>
-                                                </div>
-                                            )}
                                         </>
                                     ) : (
-                                        <p>Select a record to locate it. The map looks for a plot first, then a block or section.</p>
+                                        <p>Choose a result to see its map location.</p>
                                     )}
                                 </div>
                             )}
                             {!editing && (
-                                <section className="cemetery-map-section">
-                                    <h2>My location</h2>
+                                <section className="cemetery-map-section cemetery-map-location" aria-labelledby="cemetery-map-location-heading">
+                                    <h2 id="cemetery-map-location-heading">Your position</h2>
                                     <button
-                                        className="block rounded border px-3 py-2"
+                                        type="button"
+                                        className="inline-flex min-h-11 items-center justify-center gap-2"
                                         disabled={captureActive}
                                         onClick={() => {
                                             if (tracking) {
@@ -1099,6 +1146,7 @@ export default function CemeteryMap({
                                             );
                                         }}
                                     >
+                                        <LocateFixed aria-hidden="true" size={16} />
                                         {tracking ? 'Stop tracking' : 'My location'}
                                     </button>
                                     {fix && (
@@ -1438,7 +1486,7 @@ export default function CemeteryMap({
                             )}
                         </div>
                     </aside>
-                    <section className="cemetery-map-panel" aria-label="Cemetery site plan">
+                    <section ref={mapPanel} tabIndex={-1} className="cemetery-map-panel" aria-label="Cemetery site plan">
                         <header>
                             <strong>{site.name}</strong>
                             <span>

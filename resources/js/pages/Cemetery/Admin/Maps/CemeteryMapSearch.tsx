@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 export type MapTarget = { id: string; kind: string; label: string; parent_id: string | null };
@@ -93,7 +94,7 @@ export function CemeteryMapSearch({
     return (
         <>
             <form
-                className="cemetery-map-section"
+                className={areaOnly ? 'cemetery-map-section' : 'cemetery-map-section cemetery-map-search-form'}
                 onSubmit={(e) => {
                     e.preventDefault();
                     if (disabled || searching || !canSearch) return;
@@ -110,6 +111,7 @@ export function CemeteryMapSearch({
                             <input
                                 value={search}
                                 type="search"
+                                enterKeyHint="search"
                                 maxLength={120}
                                 placeholder="Name, registry no. or lot number"
                                 onChange={(e) => {
@@ -147,7 +149,7 @@ export function CemeteryMapSearch({
                                     if (onAreaChange({ ...area, blockId: e.target.value })) clearResults();
                                 }}
                             >
-                                <option value="">{area.sectionId ? 'All blocks' : 'Select a section first'}</option>
+                                <option value="">{area.sectionId ? 'All blocks' : areaOnly ? 'Select a section first' : 'Section first'}</option>
                                 {blocks.map((block) => (
                                     <option key={block.id} value={block.id}>
                                         {block.label}
@@ -158,7 +160,7 @@ export function CemeteryMapSearch({
                     </div>
                     {!areaOnly && (
                         <>
-                            <label className="flex min-h-8 items-center gap-2">
+                            <label className="cemetery-map-search-unmapped flex min-h-8 items-center gap-2">
                                 <input
                                     type="checkbox"
                                     name="unmapped_only"
@@ -170,8 +172,13 @@ export function CemeteryMapSearch({
                                 />
                                 Unmapped only
                             </label>
-                            <div className="flex flex-wrap gap-2">
-                                <button type="submit" className="min-h-11" disabled={searching || !canSearch}>
+                            <div className="cemetery-map-search-actions flex flex-wrap gap-2">
+                                <button
+                                    type="submit"
+                                    className="inline-flex min-h-11 items-center justify-center gap-2 bg-blue-700"
+                                    disabled={searching || !canSearch}
+                                >
+                                    <Search aria-hidden="true" size={16} />
                                     {searching ? 'Searching...' : 'Search'}
                                 </button>
                                 {scoped && (
