@@ -153,7 +153,7 @@ const server = createServer(async (req, res) => {
             const target = targetFor(plot_id);
             const block = targets.find(({ id }) => id === target.parent_id);
             const section = targets.find(({ id }) => id === block.parent_id);
-            const location = locations.get(target.id) ?? locations.get('section');
+            const location = locations.get(target.id) ?? (section.id === 'section-a' ? locations.get('section') : null);
             return json(res, {
                 data: {
                     plot_id,
@@ -163,10 +163,10 @@ const server = createServer(async (req, res) => {
                     section_name: section.label,
                     block_name: block.label,
                     mapping_target: { id: target.id, label: target.label, is_apartment },
-                    points: location.points,
-                    precision: location.kind,
+                    points: location?.points ?? [],
+                    precision: location?.kind ?? 'unmapped',
                     occupants: [is_apartment ? 'Maria Santos' : 'Pedro Santos'],
-                    message: 'Fixture location',
+                    message: location ? 'Fixture location' : 'Location not yet mapped.',
                 },
             });
         }
@@ -287,7 +287,7 @@ try {
     await page.setViewport({ width: 320, height: 680, hasTouch: true });
     const errors = [];
     page.setDefaultTimeout(10000);
-    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('pageerror', (error) => errors.push(error.stack ?? String(error)));
     await page.evaluateOnNewDocument(() => {
         window.locationMock = { requests: [], watches: 0, cleared: [] };
         navigator.geolocation.watchPosition = (success, fail, options) => {
@@ -358,6 +358,31 @@ try {
     }
     const editorCompass = '.cemetery-map-panel [aria-label^="Map orientation"]';
     assert.ok(await page.$eval(editorCompass, (element) => element.getBoundingClientRect().width <= 44), 'Use a compact north indicator on phones');
+    await click('Find a grave');
+    await page.waitForFunction(() => {
+        const tools = document.querySelector('.cemetery-map-tools');
+        const map = document.querySelector('.cemetery-map-panel');
+        const form = tools.querySelector('form');
+        const results = tools.querySelector('.cemetery-map-results');
+        return document.activeElement === tools &&
+            map.getBoundingClientRect().bottom < form.getBoundingClientRect().top &&
+            form.getBoundingClientRect().bottom <= results.getBoundingClientRect().top &&
+            form.getBoundingClientRect().top > 0 &&
+            form.getBoundingClientRect().top < innerHeight;
+    });
+    const mobileSearch = await page.$eval('.cemetery-map-search-form', (form) => {
+        const submit = form.querySelector('button[type="submit"]');
+        const touchTargets = form.querySelectorAll('input[type="search"], select, .cemetery-map-search-unmapped, button');
+        return {
+            fullWidth: Math.abs(submit.getBoundingClientRect().width - form.getBoundingClientRect().width) < 1,
+            touchSized: [...touchTargets].every((target) => target.getBoundingClientRect().height >= 44),
+            inputFontSize: getComputedStyle(form.querySelector('input[type="search"]')).fontSize,
+        };
+    });
+    assert.deepEqual(mobileSearch, { fullWidth: true, touchSized: true, inputFontSize: '16px' });
+    assert.ok(await page.$eval('.cemetery-map-location button', (el) =>
+        el.getBoundingClientRect().height >= 44 && el.offsetWidth === el.parentElement.clientWidth,
+    ), 'Give the separate location action a full-width touch target');
     assert.equal(await page.$eval(blockSelect, (el) => el.disabled), true);
     await page.select(sectionSelect, 'section-a');
     assert.deepEqual(await page.$$eval(`${blockSelect} option`, (options) => options.map((option) => option.value)), ['', 'block-b', 'block-c']);
@@ -365,9 +390,25 @@ try {
     await page.select(sectionSelect, 'section-c');
     assert.equal(await page.$eval(blockSelect, (el) => el.value), '');
     assert.deepEqual(await page.$$eval(`${blockSelect} option`, (options) => options.map((option) => option.value)), ['', 'block-d']);
+    await click('Search');
+    await page.locator(result('Plot 1')).click();
+    await page.waitForFunction(() => document.activeElement.matches('.cemetery-map-selection') &&
+        document.activeElement.textContent.includes('Location not yet mapped.'));
+    const selectedPlot = '.cemetery-map-selection';
+    assert.equal(await page.$eval(selectedPlot + ' [data-precision]', (el) => el.dataset.precision), 'unmapped');
+    assert.match(await page.$eval(selectedPlot, (el) => el.textContent), /Interred here.*Pedro Santos/);
+    const pinActions = await page.$$eval('[aria-label="Plot pin actions"] button', (buttons) => buttons.map((button) => {
+        const { width, height, top } = button.getBoundingClientRect();
+        return { width, height, top };
+    }));
+    assert.equal(pinActions.length, 2);
+    assert.equal(pinActions[0].top, pinActions[1].top);
+    assert.ok(Math.abs(pinActions[0].width - pinActions[1].width) < 1 && pinActions.every(({ height }) => height >= 44));
+    assert.ok(await page.$eval(selectedPlot + ' label', (el) => el.getBoundingClientRect().height >= 44), 'The path toggle is touch-sized');
     await page.select(sectionSelect, 'section-a');
     await page.select(blockSelect, 'block-b');
-    await page.click('input[name="unmapped_only"]');
+    await page.locator('.cemetery-map-search-unmapped').click();
+    assert.equal(await page.$eval('input[name="unmapped_only"]', (el) => el.checked), true, 'The filter row is tappable');
     await click('Search');
     await page.waitForSelector(result('Plot 1'), { visible: true });
     assert.match(await page.$eval('.cemetery-map-results', (el) => el.textContent), /Section A \/ Block B/);
@@ -375,7 +416,11 @@ try {
     await page.locator('input[type="search"]').fill('1');
     await click('Search');
     await page.waitForSelector(result('Plot 1'), { visible: true });
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.cemetery-map-panel')), false, 'Submitting search does not jump to the map');
     await find('Pedro Santos');
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.cemetery-map-panel')), true, 'Selecting a mapped result jumps to the map');
+    assert.equal(await page.$eval(selectedPlot + ' [data-precision]', (el) => el.dataset.precision), 'section', 'A section fallback is distinct from a plot pin');
+    assert.equal(await page.$eval('input[type="search"]', (el) => el.value), 'Santos');
     assert.match(await page.$eval('.cemetery-map-selection', (el) => el.textContent), /Section A \/ Block B/);
     await click('Capture Plot Location');
     await page.waitForFunction(() => window.locationMock.watches === 1);
@@ -411,6 +456,7 @@ try {
     await setChecked(verifyPin, true);
     await click('Save Plot Location');
     await page.waitForSelector('.cemetery-map-capture', { hidden: true });
+    await page.waitForSelector(selectedPlot + ' [data-precision="plot"]');
     await page.waitForFunction(() => document.querySelector('.cemetery-map-results p')?.textContent === 'No records match this search and filters.');
     const first = saveRequests.at(-1);
     assert.equal(first.target_id, 'plot-1');
@@ -424,7 +470,11 @@ try {
     assert.equal(await page.$eval('input[name="unmapped_only"]', (el) => el.checked), false);
 
     await page.setViewport({ width: 1366, height: 850 });
-    assert.ok(await page.$eval(editorCompass, (element) => element.getBoundingClientRect().width >= 64), 'Keep the full compass on desktop');
+    await page.waitForFunction((selector) => document.querySelector(selector)?.getBoundingClientRect().width >= 64, {}, editorCompass);
+    assert.ok(await page.evaluate(() =>
+        document.querySelector('.cemetery-map-tools').getBoundingClientRect().right <
+        document.querySelector('.cemetery-map-panel').getBoundingClientRect().left,
+    ), 'Desktop search stays alongside the map');
     await find('Maria Santos');
     await click('Capture Plot Location');
     await click('Cancel Capture');
@@ -682,6 +732,7 @@ try {
 
     await click('Find a grave');
     await find('Pedro Santos');
+    await page.$eval(button('Layers'), (el) => el.scrollIntoView({ block: 'center' }));
     await click('Layers');
     await setChecked('Show Walkways', true);
     await page.waitForSelector('.cemetery-walkway-line', { visible: true });
@@ -753,6 +804,10 @@ try {
     assert.match(await page.$eval(plotCard, (el) => el.textContent), /Section C \/ Block B \/ Plot 1/);
     assert.match(await page.$eval('.cemetery-map-tools', (el) => el.textContent), /shared by everyone interred in this plot/);
     assert.equal(await page.$(sectionSelect), null, 'Focused plot editing must not show area filters');
+    assert.equal(await page.$('input[type="search"]'), null, 'Focused plot editing does not show the search form');
+    assert.ok(await page.$eval(plotCard, (card) =>
+        card.getBoundingClientRect().top > document.querySelector('.cemetery-map-panel').getBoundingClientRect().bottom,
+    ), 'The selected plot tools stay below the map on phones');
     assert.equal(await page.$(plotCard + ' button'), null, 'The selected plot card only shows plot information');
     await click('Find a grave');
     await page.waitForSelector('input[type="search"]', { visible: true });
