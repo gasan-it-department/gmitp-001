@@ -8,7 +8,9 @@ export function WalkingNetworkEditor({
     network,
     draft,
     plots,
+    canChoosePlot,
     plotScopeHint,
+    onRetryPlots,
     notice,
     disabled,
     onDraftChange,
@@ -18,7 +20,9 @@ export function WalkingNetworkEditor({
     network: WalkingNetwork | null;
     draft: WalkingDraft | null;
     plots: { id: string; path: string }[];
+    canChoosePlot: boolean;
     plotScopeHint: string;
+    onRetryPlots?: () => void;
     notice: string;
     disabled: boolean;
     onDraftChange: (draft: WalkingDraft | null) => void;
@@ -127,7 +131,7 @@ export function WalkingNetworkEditor({
                                 </button>
                                 <button
                                     className="min-h-11"
-                                    disabled={!markers.length || !plots.length}
+                                    disabled={!markers.length || !canChoosePlot}
                                     onClick={() => onDraftChange({ kind: 'access', plotId: '', markerId: '' })}
                                 >
                                     Link plot access
@@ -427,6 +431,12 @@ export function WalkingNetworkEditor({
                     )}
                     {draft?.kind === 'access' && (
                         <>
+                            {plotScopeHint && <p role="status">{plotScopeHint}</p>}
+                            {onRetryPlots && (
+                                <button type="button" onClick={onRetryPlots}>
+                                    Retry loading lots
+                                </button>
+                            )}
                             <label className="block">
                                 Physical plot or apartment
                                 <select

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import '../Admin/Maps/cemetery-map.css';
 import { findWalkingRouteToMarker, walkwayPoints, type MapPoint, type WalkingGraph } from '../Admin/Maps/walking-network';
 import MapCompass from '../Components/MapCompass';
+import './locator-map.css';
 import { addCemeteryOutlines, addPlotPins, latLng, plotPinColor, type CemeteryOverview } from './locator-overview';
 
 export type Place = {
@@ -133,6 +134,7 @@ export default function LocatorMap({
     overview,
     streetMap,
     viewBounds,
+    pinPulse = 0,
     hideCompassOnMobile = false,
     scrollWheelZoom = false,
 }: {
@@ -142,11 +144,13 @@ export default function LocatorMap({
     overview?: CemeteryOverview;
     streetMap?: StreetMap | null;
     viewBounds?: Background['bounds'] | null;
+    pinPulse?: number;
     hideCompassOnMobile?: boolean;
     scrollWheelZoom?: boolean;
 }) {
     const node = useRef<HTMLDivElement>(null);
     const fitMap = useRef<((includePosition?: boolean) => void) | null>(null);
+    const destinationOnMap = useRef<{ map: L.Map; point: L.LatLng } | null>(null);
     const [walkingLayer] = useState(() => L.featureGroup());
     const [streetsLayer] = useState(() => L.layerGroup());
     const [showStreets, setShowStreets] = useState(true);
@@ -231,11 +235,17 @@ export default function LocatorMap({
         if (overview) addCemeteryOutlines(map, overview, points.length > 0);
         walkingLayer.addTo(map);
         const destination = hasPin ? L.latLng(points[0]) : null;
+        destinationOnMap.current = destination ? { map, point: destination } : null;
         if (overview) addPlotPins(map, overview.pins, destination, points.length > 0);
 
         const selection = { pane: selectionPane, color: '#9f1239', interactive: false };
         if (points.length === 1) {
-            L.circleMarker(points[0], { ...selection, radius: hasPin ? 10 : 8, fillOpacity: hasPin ? 0.85 : 0.24 }).addTo(map);
+            L.circleMarker(points[0], {
+                ...selection,
+                className: hasPin ? 'public-locator-destination-pin' : undefined,
+                radius: hasPin ? 10 : 8,
+                fillOpacity: hasPin ? 0.85 : 0.24,
+            }).addTo(map);
         } else if (points.length > 1) {
             L.polygon(points, { ...selection, fillOpacity: 0.12 }).addTo(map);
         }
@@ -310,10 +320,33 @@ export default function LocatorMap({
             if (tracking) map.stopLocate();
             background?.off();
             fitMap.current = null;
+            destinationOnMap.current = null;
             map.off('resize', updateZoomLimit);
             map.remove();
         };
     }, [place, image, markers, walkways, walkingLayer, streetsLayer, hasPin, overview, scrollWheelZoom, tracking, viewLimit]);
+
+    useEffect(() => {
+        const destination = destinationOnMap.current;
+        if (!pinPulse || !destination || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+        const ring = L.circleMarker(destination.point, {
+            pane: selectionPane,
+            className: 'public-locator-pin-pulse',
+            radius: 12,
+            color: '#9f1239',
+            weight: 2,
+            fill: false,
+            interactive: false,
+        }).addTo(destination.map);
+        const remove = () => ring.remove();
+        const path = ring.getElement();
+        path?.addEventListener('animationend', remove, { once: true });
+        return () => {
+            path?.removeEventListener('animationend', remove);
+            remove();
+        };
+    }, [pinPulse]);
 
     useEffect(() => {
         if (!showStreets || !streetMap?.url) return;

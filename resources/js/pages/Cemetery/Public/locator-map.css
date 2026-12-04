@@ -1,0 +1,24 @@
+.public-locator-pin-pulse {
+    display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .public-locator-pin-pulse {
+        display: block;
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: locator-pin-pulse 850ms ease-out 2 both;
+    }
+}
+
+@keyframes locator-pin-pulse {
+    from {
+        transform: scale(1);
+        opacity: 0.6;
+    }
+
+    to {
+        transform: scale(2.3);
+        opacity: 0;
+    }
+}

@@ -344,6 +344,20 @@ try {
     const sectionSelect = 'select[name="section_id"]';
     const blockSelect = 'select[name="block_id"]';
     await page.waitForSelector(`${sectionSelect} option[value="section-a"]`);
+    for (const group of ['Workspace mode', 'Map view']) {
+        const controls = await page.$$eval(`[aria-label="${group}"] button`, (buttons) =>
+            buttons.map((button) => {
+                const { width, top, height } = button.getBoundingClientRect();
+                return { width, top, height };
+            }),
+        );
+        assert.equal(controls.length, 2);
+        assert.equal(controls[0].top, controls[1].top);
+        assert.ok(Math.abs(controls[0].width - controls[1].width) <= 1);
+        assert.ok(controls.every(({ height }) => height >= 44));
+    }
+    const editorCompass = '.cemetery-map-panel [aria-label^="Map orientation"]';
+    assert.ok(await page.$eval(editorCompass, (element) => element.getBoundingClientRect().width <= 44), 'Use a compact north indicator on phones');
     assert.equal(await page.$eval(blockSelect, (el) => el.disabled), true);
     await page.select(sectionSelect, 'section-a');
     assert.deepEqual(await page.$$eval(`${blockSelect} option`, (options) => options.map((option) => option.value)), ['', 'block-b', 'block-c']);
@@ -410,6 +424,7 @@ try {
     assert.equal(await page.$eval('input[name="unmapped_only"]', (el) => el.checked), false);
 
     await page.setViewport({ width: 1366, height: 850 });
+    assert.ok(await page.$eval(editorCompass, (element) => element.getBoundingClientRect().width >= 64), 'Keep the full compass on desktop');
     await find('Maria Santos');
     await click('Capture Plot Location');
     await click('Cancel Capture');
@@ -448,44 +463,42 @@ try {
     assert.equal(await page.$(locatorReview), null, 'Find mode should not show publishing tools');
     await click('Edit map');
     await page.waitForSelector(locatorReview, { visible: true });
-    await page.locator('::-p-xpath(//summary[normalize-space(.)="Place a plot pin or draw a boundary"])').click();
-    const targetSelect = 'select[aria-label="Map target"]';
+    await page.locator('::-p-xpath(//summary[normalize-space(.)="Draw boundaries"])').click();
+    const targetSelect = 'select[aria-label="Boundary to edit"]';
+    const plotCard = '[aria-label="Selected plot"]';
     const mapOptions = () =>
         page.$$eval(targetSelect + ' option', (options) => Object.fromEntries(options.map((option) => [option.value, option.textContent.trim()])));
     const selectedMapTarget = () => page.$eval(targetSelect, (el) => el.value);
     await page.waitForSelector(`${targetSelect} option[value="section-a"]`);
     const allOptions = await mapOptions();
-    assert.deepEqual(allOptions, { '': 'Choose existing record', [site.id]: site.name, 'section-a': 'Section A', 'section-c': 'Section C' });
+    assert.deepEqual(allOptions, { '': 'Choose a boundary', [site.id]: site.name, 'section-a': 'Section A', 'section-c': 'Section C' });
     assert.deepEqual(blockInventoryRequests, [], 'Find mode and unscoped editing must not load plot inventories');
     assert.equal(await selectedMapTarget(), '');
     await page.select(sectionSelect, 'section-a');
     const sectionOptions = await mapOptions();
     assert.deepEqual(sectionOptions, {
-        '': 'Choose existing record', [site.id]: site.name, 'section-a': 'Section A',
+        '': 'Choose a boundary', [site.id]: site.name, 'section-a': 'Section A',
         'block-b': 'Section A / Block B', 'block-c': 'Section A / Block C',
     });
     assert.deepEqual(blockInventoryRequests, [], 'A multi-block section alone must not load plots');
     await page.select(blockSelect, 'block-b');
-    await page.waitForSelector(`${targetSelect} option[value="plot-1"]`);
-    assert.deepEqual(blockInventoryRequests, ['block-b']);
+    assert.deepEqual(blockInventoryRequests, [], 'Boundary editing must not load the block inventory');
     assert.equal(await page.$('input[type="search"]'), null, 'Edit mode shows area filters without search');
     assert.deepEqual(await mapOptions(), {
-        '': 'Choose existing record',
+        '': 'Choose a boundary',
         [site.id]: site.name,
         'section-a': 'Section A',
         'block-b': 'Section A / Block B',
-        apartment: 'Section A / Block B / Apartment A',
-        'plot-1': 'Section A / Block B / Plot 1',
     });
     assert.equal(await selectedMapTarget(), '', 'An area filter must not pick a record automatically');
 
-    await page.select(targetSelect, 'plot-1');
-    await click('Place pin on map');
+    await page.select(targetSelect, 'block-b');
+    await click('Draw boundary');
     await page.click('[aria-label="Cemetery map"]', { offset: { x: 45, y: 90 } });
     await show('Discard draft');
     await page.locator('::-p-xpath(//label[contains(., "Change reason")]/input)').fill('Fixture draft');
     await page.select(blockSelect, '');
-    assert.equal(await selectedMapTarget(), 'plot-1', 'Broadening the area must keep the same draft target');
+    assert.equal(await selectedMapTarget(), 'block-b', 'Broadening the area must keep the same draft target');
     assert.equal((await mapOptions()).apartment, undefined, 'Broadening must not restore all plot choices');
     await show('Discard draft');
     await page.select(blockSelect, 'block-b');
@@ -496,20 +509,19 @@ try {
         void dialog.dismiss();
     });
     await page.select(sectionSelect, 'section-c');
-    assert.match(warning, /Discard the unsaved location for Section A \/ Block B \/ Plot 1/);
+    assert.match(warning, /Discard the unsaved location for Section A \/ Block B/);
     assert.equal(await page.$eval(sectionSelect, (el) => el.value), 'section-a');
-    assert.equal(await selectedMapTarget(), 'plot-1');
+    assert.equal(await selectedMapTarget(), 'block-b');
     assert.equal(await page.$eval(button('Save location'), (el) => el.disabled), false);
 
     page.once('dialog', (dialog) => void dialog.accept());
     await page.select(sectionSelect, 'section-c');
     assert.equal(await selectedMapTarget(), '');
     await page.waitForSelector(button('Discard draft'), { hidden: true });
-    assert.equal(await page.$eval(button('Save location'), (el) => el.disabled), true);
+    assert.equal(await page.$(button('Save location')), null);
     assert.equal(await page.$eval(blockSelect, (el) => el.value), 'block-d', 'Auto-select the only block when editing');
-    await page.waitForSelector(`${targetSelect} option[value="plot-2"]`);
     assert.equal((await mapOptions())[site.id], site.name, 'Site boundary must stay available when filtered');
-    assert.equal((await mapOptions())['plot-2'], 'Section C / Block B / Plot 1');
+    assert.equal((await mapOptions())['plot-2'], undefined);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
 
     await page.goto(origin + mapPath);
@@ -658,7 +670,10 @@ try {
     assert.equal(await page.$eval(button('Link plot access'), (el) => el.disabled), true, 'Linking access needs a block with plots');
     await page.select(sectionSelect, 'section-a');
     await page.select(blockSelect, 'block-b');
+    assert.deepEqual(blockInventoryRequests, []);
     await click('Link plot access');
+    await page.waitForSelector('select[name="walking_plot"] option[value="plot-1"]');
+    assert.deepEqual(blockInventoryRequests, ['block-b']);
     await page.select('select[name="walking_plot"]', 'plot-1');
     await page.select('select[name="walking_access"]', branchEnd.id);
     await click('Save plot access');
@@ -698,8 +713,12 @@ try {
     assert.equal(saveRequests.length, 3);
 
     await page.goto(origin + mapPath + '?plot=niche-1&mode=edit-pin');
-    await page.waitForFunction(() => document.querySelector('select[aria-label="Map target"]')?.value === 'apartment');
-    assert.equal(await page.$eval(blockSelect, (el) => el.value), 'block-b', 'The plot shortcut selects the correct block');
+    await page.waitForSelector(plotCard, { visible: true });
+    assert.match(await page.$eval(plotCard, (el) => el.textContent), /Section A \/ Block B \/ Apartment A/);
+    assert.equal(await page.$(targetSelect), null);
+    assert.deepEqual(blockInventoryRequests, ['block-b'], 'The shortcut must not load the block inventory');
+    assert.equal(await page.$(sectionSelect), null, 'The selected plot replaces the section picker');
+    assert.equal(await page.$(blockSelect), null, 'The selected plot replaces the block picker');
     await show('Place pin on map');
     assert.match(await page.$eval('.cemetery-map-tools', (el) => el.textContent), /One apartment pin serves all of its niches/);
     assert.equal(await page.evaluate(() => window.locationMock.requests.length), 0, 'The shortcut must not request location automatically');
@@ -716,8 +735,34 @@ try {
     assert.equal(saveRequests.at(-1).version, 6);
 
     await page.goto(origin + mapPath + '?plot=plot-2&mode=edit-pin');
-    await page.waitForFunction(() => document.querySelector('select[aria-label="Map target"]')?.value === 'plot-2');
+    await page.waitForSelector(plotCard, { visible: true });
+    await show('Use current location');
+    const plotActions = await page.$$eval('[aria-label="Location actions"] button', (buttons) =>
+        buttons.map((button) => {
+            const { width, height, top } = button.getBoundingClientRect();
+            return { width, height, top };
+        }),
+    );
+    assert.equal(plotActions.length, 3);
+    assert.ok(plotActions.every(({ height }) => height >= 44));
+    assert.equal(plotActions[0].top, plotActions[1].top);
+    assert.ok(Math.abs(plotActions[0].width - plotActions[1].width) <= 1);
+    assert.equal(await page.$(button('Undo point')), null, 'Hide draft actions until there is a draft');
+    assert.equal(await page.$(button('Unlink')), null, 'Do not show Unlink for an unmapped plot');
+    assert.equal(await page.$(button('Save location')), null, 'Do not show Save before placing a draft pin');
+    assert.match(await page.$eval(plotCard, (el) => el.textContent), /Section C \/ Block B \/ Plot 1/);
     assert.match(await page.$eval('.cemetery-map-tools', (el) => el.textContent), /shared by everyone interred in this plot/);
+    assert.equal(await page.$(sectionSelect), null, 'Focused plot editing must not show area filters');
+    assert.equal(await page.$(plotCard + ' button'), null, 'The selected plot card only shows plot information');
+    await click('Find a grave');
+    await page.waitForSelector('input[type="search"]', { visible: true });
+    await page.waitForFunction(() => !new URLSearchParams(location.search).has('plot'));
+    await page.select(sectionSelect, 'section-a');
+    await find('Pedro Santos');
+    await click('Edit plot pin');
+    await page.waitForSelector(plotCard, { visible: true });
+    assert.match(await page.$eval(plotCard, (el) => el.textContent), /Section A \/ Block B \/ Plot 1/);
+    await page.waitForFunction(() => new URLSearchParams(location.search).get('plot') === 'plot-1');
     await page.goto(origin + mapPath + '?viewer&plot=niche-1&mode=edit-pin');
     await page.waitForSelector('.cemetery-map-selection strong');
     assert.equal(await page.$(button('Edit map')), null, 'A URL cannot grant edit access');
@@ -752,6 +797,8 @@ try {
     const connector = '.public-locator-connector';
     const walkways = '.public-locator-walkways';
     const walkingRoute = '.public-locator-walking-route';
+    const pinPulse = '.public-locator-pin-pulse';
+    const destinationPin = '.public-locator-destination-pin';
     const assertWheelZoom = async (panel) => {
         const canvas = panel + ' .leaflet-container';
         const image = canvas + ' img.leaflet-image-layer';
@@ -772,6 +819,7 @@ try {
     );
     await page.goto(origin + locatorPath);
     await page.waitForSelector('#locator-map-panel .leaflet-container', { visible: true });
+    assert.equal(await page.$(button('Choose a result')), null, 'No prompt before a search');
     assert.equal(await page.$eval('.cemetery-map-heading h1', (el) => el.textContent), 'GASAN MEMORIAL HERITAGE PARK');
     assert.match(await page.$eval('.cemetery-map-heading', (el) => el.textContent), /Hanapin at alalahanin ang mga mahal sa buhay/);
     await page.waitForSelector('.public-locator-boundary');
@@ -872,16 +920,28 @@ try {
 
     for (const areaOnly of [false, true]) {
         await page.goto(origin + locatorPath + '?q=Pedro' + (areaOnly ? '&area' : ''));
-        await page.locator(publicResult('Show on map')).click().catch((error) => {
+        await show('Choose a result');
+        assert.equal(await page.$('#locator-burial-details'), null, 'Searching does not select a burial');
+        assert.equal(await page.$(pinPulse), null, 'Searching alone does not pulse a pin');
+        await click('Choose a result');
+        assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Search results');
+        await page.locator(publicResult(areaOnly ? 'View burial details' : 'Show on map')).click().catch((error) => {
             throw new Error('Public locator did not render: ' + errors.join('; '), { cause: error });
         });
+        await page.waitForSelector(button('Choose a result'), { hidden: true });
+        assert.equal(await page.$eval(publicResult('Selected'), (el) => el.getAttribute('aria-pressed')), 'true');
         assert.equal(await page.evaluate(() => document.activeElement.id), 'locator-map-heading');
         assert.match(await page.$eval('#locator-burial-details', (el) => el.textContent), /Pedro Santos.*Lot 1/);
         if (areaOnly) {
+            assert.equal(await page.$(pinPulse), null, 'Approximate areas must not pulse');
             await page.waitForSelector(locationNotice, { visible: true });
             assert.match(await page.$eval(locationNotice, (el) => el.textContent), /Exact location not yet mapped.*Section area only.*not the exact grave/);
         } else {
             assert.equal(await page.$(locationNotice), null, 'A mapped plot should not show an unmapped-location notice');
+            await page.waitForSelector(pinPulse, { visible: true });
+            assert.equal(await page.$eval(pinPulse, (ring) => getComputedStyle(ring).animationIterationCount), '2');
+            await page.waitForSelector(pinPulse, { hidden: true });
+            await page.waitForSelector(destinationPin, { visible: true });
         }
         assert.equal(await page.$eval('#locator-burial-details', (el) => getComputedStyle(el).borderLeftWidth), '0px');
         await page.waitForSelector('#locator-map-panel [aria-label^="Map orientation"]', { hidden: true });
@@ -899,6 +959,7 @@ try {
         assert.equal(await page.$(connector), null, 'No line before opting into location');
         await click('My location');
         await page.waitForFunction(() => window.locationMock.watches === 1);
+        assert.equal(await page.$(pinPulse), null, 'Starting GPS does not restart the pulse');
         if (!areaOnly) {
             const fittedWidth = await page.$eval(cemeteryImage, (el) => el.width);
             await updateGps(122.5);
@@ -942,8 +1003,15 @@ try {
         await click('Stop tracking');
         await page.waitForSelector(connector, { hidden: true });
     }
+    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    await page.goto(origin + locatorPath + '?q=Pedro');
+    await page.locator(publicResult('Show on map')).click();
+    await page.waitForSelector(destinationPin, { visible: true });
+    assert.equal(await page.$(pinPulse), null, 'Reduced motion keeps the selected pin steady');
+    await page.emulateMediaFeatures([]);
+
     await page.goto(origin + locatorPath + '?q=Pedro&unmapped');
-    await page.locator(publicResult('Show cemetery map')).click();
+    await page.locator(publicResult('View burial details')).click();
     await page.waitForSelector(locationNotice, { visible: true });
     assert.match(await page.$eval(locationNotice, (el) => el.textContent), /Exact location not yet mapped.*Cemetery Office/);
     await page.waitForSelector('.public-locator-gate', { visible: true });
@@ -973,6 +1041,7 @@ try {
     assert.equal(await page.$$('.leaflet-container').then((maps) => maps.length), 1);
     await click('Back to overview');
     await page.waitForSelector('#locator-burial-details', { hidden: true });
+    await show('Choose a result');
     await page.waitForSelector('.public-locator-boundary');
     await page.setViewport({ width: 320, height: 680, hasTouch: true });
     await page.goto(origin + mapPath);

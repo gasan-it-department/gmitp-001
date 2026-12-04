@@ -893,6 +893,20 @@ try {
         await page.goto(origin + workspacePath);
         await page.waitForSelector('a[href$="/site-1/map"]', { visible: true });
         await assertNoOverflow(width, 'site layout');
+        if (width <= 390) {
+            for (const [name, count] of [['Section actions', 2], ['Block actions', 4]]) {
+                const buttons = await page.$$eval(`[aria-label="${name}"] button`, (elements) => elements.map((element) => {
+                    const { top, width, height } = element.getBoundingClientRect();
+                    return { top, width, height, fits: element.scrollWidth <= element.clientWidth + 1 };
+                }));
+                assert.equal(buttons.length, count, name);
+                assert.ok(buttons.every(({ height, fits }) => height >= 44 && fits), `${width}px: ${name} buttons fit and are easy to tap`);
+                for (let index = 0; index < buttons.length; index += 2) {
+                    assert.equal(buttons[index].top, buttons[index + 1].top, `${width}px: ${name} buttons align in pairs`);
+                    assert.ok(Math.abs(buttons[index].width - buttons[index + 1].width) <= 1);
+                }
+            }
+        }
         if (width === 320 || width === 768) {
             await page.setViewport({ width, height: width === 320 ? 568 : 420, hasTouch: true });
             for (const label of ['Generate Plots', 'Generate Apartment Niches']) {

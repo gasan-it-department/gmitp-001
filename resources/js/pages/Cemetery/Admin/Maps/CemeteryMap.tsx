@@ -1,8 +1,9 @@
 import AppLayout from '@/layouts/App/AppLayout';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import axios from 'axios';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { Layers3, Maximize } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import MapCompass from '../../Components/MapCompass';
 import { CemeteryMapSearch, type MapArea, type MapTarget } from './CemeteryMapSearch';
@@ -71,11 +72,10 @@ const latLng = ([x, y]: Point): L.LatLngTuple => [y, x];
 const color: Record<string, string> = { site: '#475569', section: '#2563eb', block: '#b45309', plot: '#9333ea' };
 const layerLabels: Record<string, string> = { site: 'Site boundary', section: 'Sections', block: 'Blocks', plot: 'Plot pins' };
 const allAreas: MapArea = { sectionId: '', blockId: '' };
-const targetGroups = [
+const boundaryGroups = [
     { kind: 'site', label: 'Site boundary' },
     { kind: 'section', label: 'Section boundaries' },
     { kind: 'block', label: 'Block boundaries' },
-    { kind: 'plot', label: 'Lots and apartments' },
 ];
 const routeColor = '#15803d';
 
@@ -181,28 +181,38 @@ export default function CemeteryMap({
     const targetsById = useMemo(() => new Map(data.targets.map((target) => [target.id, target])), [data.targets]);
     const blockKey = `${municipality.slug}/${site.id}/${area.blockId}`;
     const inventory = area.blockId && blockInventory?.key === blockKey ? blockInventory : null;
-    const targetOptions = useMemo(() => {
-        const options = data.targets.filter((record) => (record.kind !== 'block' || area.sectionId) && targetInArea(record, area, targetsById));
-        options.push(...(inventory?.plots ?? []));
-        // Keep the explicit selection when widening a filter without adding other plot options.
-        if (target && !options.some(({ id }) => id === target.id)) options.push(target);
-        return options
-            .map((record) => ({ ...record, path: targetPath(record, targetsById) }))
-            .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
-    }, [area, data.targets, targetsById, inventory, target]);
-    const selectedTarget = targetOptions.find((record) => record.id === target?.id);
-    const plotsInScope = targetOptions.filter((record) => record.kind === 'plot' && record.parent_id === area.blockId);
+    const boundaryOptions = useMemo(
+        () =>
+            data.targets
+                .filter(
+                    (record) => record.id === target?.id || ((record.kind !== 'block' || area.sectionId) && targetInArea(record, area, targetsById)),
+                )
+                .map((record) => ({ ...record, path: targetPath(record, targetsById) }))
+                .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true })),
+        [area, data.targets, target, targetsById],
+    );
+    const selectedTarget = useMemo(() => (target ? { ...target, path: targetPath(target, targetsById) } : null), [target, targetsById]);
+    const plotsInScope = useMemo(
+        () =>
+            (inventory?.plots ?? [])
+                .map((record) => ({ ...record, path: targetPath(record, targetsById) }))
+                .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true })),
+        [inventory, targetsById],
+    );
+    const linkingPlotAccess = walkingDraft?.kind === 'access';
     const plotScopeHint = !area.sectionId
         ? 'Select a section and block to see its lots and apartments.'
         : !area.blockId
           ? 'Select a block to see its lots and apartments.'
-          : !inventory
-            ? 'Loading lots and apartments for this block...'
-            : inventory.failed
-              ? 'Could not load lots and apartments for this block.'
-              : !plotsInScope.length
-                ? 'This block has no lots or apartments.'
-                : '';
+          : !linkingPlotAccess
+            ? ''
+            : !inventory
+              ? 'Loading lots and apartments for this block...'
+              : inventory.failed
+                ? 'Could not load lots and apartments for this block.'
+                : !plotsInScope.length
+                  ? 'This block has no lots or apartments.'
+                  : '';
     const selectedPin = found && selectedTarget?.kind === 'plot' && found.mapping_target.id === selectedTarget.id ? found : null;
     const base = `/api/cemetery-sites/${site.id}/map`;
     const url = (path = '') => `${base}${path}?municipality=${encodeURIComponent(municipality.slug)}`;
@@ -237,6 +247,28 @@ export default function CemeteryMap({
         setMode('view');
         setReason('');
     };
+    const updatePlotUrl = (plotId: string | null) => {
+        const next = new URL(window.location.href);
+        if (plotId) {
+            next.searchParams.set('plot', plotId);
+            next.searchParams.set('mode', 'edit-pin');
+        } else {
+            next.searchParams.delete('plot');
+            next.searchParams.delete('mode');
+        }
+        if (next.href !== window.location.href) {
+            router.replace({ url: next.pathname + next.search + next.hash, preserveState: true, preserveScroll: true });
+        }
+    };
+    const editPlot = (result: Found) => {
+        resetManualDraft();
+        updatePlotUrl(result.plot_id);
+        setArea(result.section_id ? { sectionId: result.section_id, blockId: result.block_id } : allAreas);
+        setTarget({ id: result.mapping_target.id, kind: 'plot', label: result.mapping_target.label, parent_id: result.block_id });
+        setEditing(true);
+        setPanelOpen(true);
+        setPinToolsOpen(true);
+    };
     const locate = async (id: string, editPin = false) => {
         const request = ++locateRequest.current;
         cancelCapture();
@@ -247,13 +279,7 @@ export default function CemeteryMap({
             if (request !== locateRequest.current) return;
             const result: Found = response.data.data;
             setFound(result);
-            if (editPin && canManage) {
-                if (result.section_id) setArea({ sectionId: result.section_id, blockId: result.block_id });
-                setTarget({ id: result.mapping_target.id, kind: 'plot', label: result.mapping_target.label, parent_id: result.block_id });
-                setEditing(true);
-                setPanelOpen(true);
-                setPinToolsOpen(true);
-            }
+            if (editPin && canManage) editPlot(result);
             if (result.points.length)
                 map.current?.fitBounds(L.latLngBounds(result.points.map(latLng)), { maxZoom: 21, padding: [50, 50], animate: false });
         } catch (error) {
@@ -315,7 +341,7 @@ export default function CemeteryMap({
         };
     }, [site.id]);
     useEffect(() => {
-        if (!editing || !canManage || !area.blockId) return;
+        if (!editing || !canManage || !linkingPlotAccess || !area.blockId) return;
         const request = new AbortController();
         setBlockInventory(null);
         axios
@@ -327,7 +353,7 @@ export default function CemeteryMap({
                 if (!request.signal.aborted) setBlockInventory({ key: blockKey, plots: [], failed: true });
             });
         return () => request.abort();
-    }, [blockKey, area.blockId, editing, canManage, blockRetry]);
+    }, [blockKey, area.blockId, editing, canManage, linkingPlotAccess, blockRetry]);
     useEffect(() => {
         const request = new AbortController();
         setWalkingNetwork(null);
@@ -738,6 +764,16 @@ export default function CemeteryMap({
         }
     };
     const canDiscardDraft = () => !draft.length || confirm(`Discard the unsaved location for ${selectedTarget?.path ?? 'the selected record'}?`);
+    const choosePlot = () => {
+        if (!canDiscardDraft()) return;
+        updatePlotUrl(null);
+        resetManualDraft();
+        locateRequest.current++;
+        setTarget(null);
+        setFound(null);
+        setEditing(false);
+        setPanelOpen(true);
+    };
     const selectOnlyBlock = (nextArea: MapArea) => {
         if (!nextArea.sectionId || nextArea.blockId) return nextArea;
         const blocks = data.targets.filter((record) => record.kind === 'block' && record.parent_id === nextArea.sectionId);
@@ -750,7 +786,7 @@ export default function CemeteryMap({
             setWalkingNotice('Save or cancel the plot access edit before switching to a different area.');
             return false;
         }
-        if (target && !targetInArea(target, nextArea, targetsById)) {
+        if (target && target.kind !== 'plot' && !targetInArea(target, nextArea, targetsById)) {
             if (!canDiscardDraft()) return false;
             setTarget(null);
             resetManualDraft();
@@ -785,9 +821,12 @@ export default function CemeteryMap({
         }
     };
     const selectedBackground = data.backgrounds.find((item) => item.id === managedId);
+    const mappedCount = data.locations.filter((location) => location.points.length).length;
     const existing = data.locations.find(
         (l) => l.kind === selectedTarget?.kind && (l.plot_id || l.block_id || l.section_id || site.id) === selectedTarget?.id,
     );
+    const hasDraft = draft.length > 0;
+    const hasSavedLocation = Boolean(existing?.points.length);
     const save = async (remove = false) => {
         if (!canManage || !selectedTarget || busy || captureActive || walkingDraft) return;
         setBusy(true);
@@ -842,6 +881,10 @@ export default function CemeteryMap({
                                     if (editing !== Boolean(i) && canDiscardDraft()) {
                                         resetManualDraft();
                                         if (i) setArea(selectOnlyBlock(area));
+                                        else {
+                                            setTarget(null);
+                                            updatePlotUrl(null);
+                                        }
                                         setEditing(Boolean(i));
                                         setPanelOpen(true);
                                     }
@@ -854,21 +897,24 @@ export default function CemeteryMap({
                     <div role="group" aria-label="Map view" className="cemetery-map-view-actions">
                         <button
                             type="button"
-                            className="cemetery-map-button"
+                            className="cemetery-map-button inline-flex items-center justify-center gap-1.5"
                             aria-expanded={layersOpen}
                             aria-controls="cemetery-map-layers"
                             onClick={() => setLayersOpen(!layersOpen)}
                         >
+                            <Layers3 aria-hidden="true" size={15} />
                             Layers
                         </button>
                         <button
-                            className="cemetery-map-button"
+                            type="button"
+                            className="cemetery-map-button inline-flex items-center justify-center gap-1.5"
                             onClick={() => {
                                 if (siteBounds.current)
                                     map.current?.fitBounds(siteBounds.current, { padding: [25, 25], maxZoom: 20, animate: false });
                                 else map.current?.setView([12.8, 122], 6);
                             }}
                         >
+                            <Maximize aria-hidden="true" size={15} />
                             Fit map
                         </button>
                     </div>
@@ -954,6 +1000,7 @@ export default function CemeteryMap({
                     <aside aria-label="Map tools" className="cemetery-map-tools">
                         <CemeteryMapSearch
                             areaOnly={editing}
+                            hidden={editing && selectedTarget?.kind === 'plot' && !linkingPlotAccess}
                             key={site.id}
                             endpoint={url('/search')}
                             targets={data.targets}
@@ -962,6 +1009,7 @@ export default function CemeteryMap({
                             disabled={busy || captureActive}
                             locationRevision={locationRevision}
                             onClearSelection={() => {
+                                if (editing) return;
                                 locateRequest.current++;
                                 setFound(null);
                             }}
@@ -1000,7 +1048,10 @@ export default function CemeteryMap({
                                                 </p>
                                             )}
                                             {canManage && (
-                                                <div className="mt-2">
+                                                <div className="mt-2 space-y-2">
+                                                    <button type="button" className="min-h-11" onClick={() => editPlot(found)}>
+                                                        Edit plot pin
+                                                    </button>
                                                     <p>Confirm the record against the marker on-site before capturing.</p>
                                                     <button
                                                         type="button"
@@ -1058,159 +1109,207 @@ export default function CemeteryMap({
                             )}
                             {canManage && editing && (
                                 <>
+                                    {target?.kind !== 'plot' && (
+                                        <section className="cemetery-map-section">
+                                            <h2>Map a plot</h2>
+                                            <p>Choose a lot or apartment from the search results, or use the map shortcut from its profile.</p>
+                                            <button
+                                                type="button"
+                                                className="cemetery-map-button min-h-11"
+                                                disabled={busy || captureActive || !!walkingDraft}
+                                                onClick={choosePlot}
+                                            >
+                                                Choose plot
+                                            </button>
+                                        </section>
+                                    )}
                                     <details
                                         name="edit-map-tool"
                                         className="cemetery-map-section space-y-2"
                                         open={pinToolsOpen}
                                         onToggle={(event) => setPinToolsOpen(event.currentTarget.open)}
                                     >
-                                        <summary>Place a plot pin or draw a boundary</summary>
-                                        <fieldset className="min-w-0 space-y-2" disabled={captureActive || busy || walkingDraft !== null}>
-                                            <p id="map-target-help">Choose a boundary or a lot to place on the map. {plotScopeHint}</p>
-                                            {inventory?.failed && (
-                                                <button type="button" onClick={() => setBlockRetry((retry) => retry + 1)}>
-                                                    Retry loading lots
+                                        <summary>{target?.kind === 'plot' ? 'Map selected plot' : 'Draw boundaries'}</summary>
+                                        <fieldset className="min-w-0 space-y-3" disabled={captureActive || busy || walkingDraft !== null}>
+                                            {selectedTarget?.kind === 'plot' ? (
+                                                <div
+                                                    aria-label="Selected plot"
+                                                    role="group"
+                                                    className="space-y-2 rounded-lg border border-teal-200 bg-teal-50/60 p-3 wrap-anywhere"
+                                                >
+                                                    <p className="text-xs font-semibold tracking-wide uppercase">
+                                                        Mapping {selectedPin?.mapping_target.is_apartment ? 'apartment' : 'plot'}
+                                                    </p>
+                                                    <strong className="block">{selectedTarget.path}</strong>
+                                                    <p className="text-sm font-medium">
+                                                        {existing?.points.length === 1
+                                                            ? 'Pin saved'
+                                                            : existing?.points.length
+                                                              ? 'Outline saved'
+                                                              : selectedPin?.precision === 'section'
+                                                                ? 'Section location only'
+                                                                : selectedPin?.precision === 'block'
+                                                                  ? 'Block location only'
+                                                                  : 'Pin not placed'}
+                                                    </p>
+                                                    <p className="text-xs">
+                                                        {selectedPin?.mapping_target.is_apartment
+                                                            ? 'One apartment pin serves all of its niches.'
+                                                            : 'This pin is shared by everyone interred in this plot.'}
+                                                    </p>
+                                                </div>
+                                            ) : (
+                                                <>
+                                                    <p id="map-target-help">Choose the site, a section, or a block to edit its boundary.</p>
+                                                    <select
+                                                        aria-label="Boundary to edit"
+                                                        aria-describedby="map-target-help"
+                                                        className="w-full rounded border p-2"
+                                                        value={selectedTarget?.id ?? ''}
+                                                        onChange={(e) => {
+                                                            const nextId = e.target.value;
+                                                            if (nextId === (target?.id ?? '') || !canDiscardDraft()) return;
+                                                            setTarget(boundaryOptions.find((record) => record.id === nextId) ?? null);
+                                                            resetManualDraft();
+                                                        }}
+                                                    >
+                                                        <option value="">Choose a boundary</option>
+                                                        {boundaryGroups.map(({ kind, label }) => {
+                                                            const options = boundaryOptions.filter((target) => target.kind === kind);
+                                                            if (!options.length) return null;
+                                                            return (
+                                                                <optgroup key={kind} label={label}>
+                                                                    {options.map((target) => (
+                                                                        <option value={target.id} key={target.id}>
+                                                                            {target.path}
+                                                                        </option>
+                                                                    ))}
+                                                                </optgroup>
+                                                            );
+                                                        })}
+                                                    </select>
+                                                    {selectedTarget && (
+                                                        <div className="wrap-anywhere">
+                                                            <p>
+                                                                Editing <strong>{selectedTarget.path}</strong>
+                                                            </p>
+                                                        </div>
+                                                    )}
+                                                </>
+                                            )}
+                                            {selectedTarget && (
+                                                <div
+                                                    role="group"
+                                                    aria-label="Location actions"
+                                                    className="grid grid-cols-2 gap-2 [&>button]:min-h-11 [&>button]:min-w-0 [&>button]:wrap-anywhere"
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        className={`bg-blue-700 ${selectedTarget.kind === 'plot' && !selectedPin ? 'col-span-2' : ''}`}
+                                                        onClick={() => {
+                                                            if (!canDiscardDraft()) return;
+                                                            setMode('pin');
+                                                            setDraft([]);
+                                                            canvas.current?.scrollIntoView({ block: 'nearest' });
+                                                        }}
+                                                    >
+                                                        {selectedTarget.kind === 'plot' ? 'Place pin on map' : 'Place reference point'}
+                                                    </button>
+                                                    {selectedPin && (
+                                                        <button type="button" disabled={!loaded.current} onClick={startCapture}>
+                                                            Use current location
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        className={selectedTarget.kind === 'plot' ? 'col-span-2' : undefined}
+                                                        onClick={() => {
+                                                            if (!canDiscardDraft()) return;
+                                                            setMode('polygon');
+                                                            setDraft([]);
+                                                            canvas.current?.scrollIntoView({ block: 'nearest' });
+                                                        }}
+                                                    >
+                                                        {selectedTarget.kind === 'plot' ? 'Draw plot outline' : 'Draw boundary'}
+                                                    </button>
+                                                </div>
+                                            )}
+                                            {mode !== 'view' && (
+                                                <p className="text-sm">
+                                                    {mode === 'pin' ? 'Tap the map to place the pin.' : 'Tap the map to add outline corners.'}
+                                                </p>
+                                            )}
+                                            {hasDraft && (
+                                                <div className="grid grid-cols-2 gap-2 [&>button]:min-h-11">
+                                                    <button type="button" onClick={() => setDraft((points) => points.slice(0, -1))}>
+                                                        Undo point
+                                                    </button>
+                                                    <button type="button" onClick={resetManualDraft}>
+                                                        Discard draft
+                                                    </button>
+                                                </div>
+                                            )}
+                                            {!hasDraft && hasSavedLocation && (
+                                                <button
+                                                    type="button"
+                                                    className="min-h-11 w-full"
+                                                    onClick={() => {
+                                                        setDraft(existing?.points ?? []);
+                                                        setMode('view');
+                                                    }}
+                                                >
+                                                    Adjust saved points
                                                 </button>
                                             )}
-                                            <select
-                                                aria-label="Map target"
-                                                aria-describedby="map-target-help"
-                                                aria-busy={Boolean(area.blockId && !inventory)}
-                                                className="w-full rounded border p-2"
-                                                value={selectedTarget?.id ?? ''}
-                                                onChange={(e) => {
-                                                    const nextId = e.target.value;
-                                                    if (nextId === (target?.id ?? '') || !canDiscardDraft()) return;
-                                                    setTarget(targetOptions.find((record) => record.id === nextId) ?? null);
-                                                    resetManualDraft();
-                                                }}
-                                            >
-                                                <option value="">Choose existing record</option>
-                                                {targetGroups.map(({ kind, label }) => {
-                                                    const options = targetOptions.filter((target) => target.kind === kind);
-                                                    if (!options.length) return null;
-                                                    return (
-                                                        <optgroup key={kind} label={label}>
-                                                            {options.map((target) => (
-                                                                <option value={target.id} key={target.id}>
-                                                                    {target.path}
-                                                                </option>
-                                                            ))}
-                                                        </optgroup>
-                                                    );
-                                                })}
-                                            </select>
-                                            {selectedTarget && (
-                                                <div className="wrap-anywhere">
-                                                    <p>
-                                                        Editing <strong>{selectedTarget.path}</strong>
-                                                    </p>
-                                                    {selectedPin && (
-                                                        <p className="text-xs">
-                                                            {selectedPin.mapping_target.is_apartment
-                                                                ? 'One apartment pin serves all of its niches.'
-                                                                : 'This pin is shared by everyone interred in this plot.'}
-                                                        </p>
+                                            {(hasDraft || hasSavedLocation) && (
+                                                <div className="space-y-2 rounded-lg border border-(--map-border) bg-[#f7f9f6] p-3">
+                                                    {hasDraft && <p>Drag red points to adjust. The location is not updated until you save.</p>}
+                                                    <label className="block">
+                                                        Change reason
+                                                        <input
+                                                            className="min-h-11"
+                                                            value={reason}
+                                                            onChange={(event) => setReason(event.target.value)}
+                                                        />
+                                                    </label>
+                                                    {hasDraft ? (
+                                                        <button
+                                                            type="button"
+                                                            className="min-h-11 w-full bg-blue-700 disabled:opacity-40"
+                                                            disabled={!selectedTarget || !reason.trim()}
+                                                            onClick={() => void save()}
+                                                        >
+                                                            Save location
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            className="min-h-11 w-full"
+                                                            disabled={!reason.trim()}
+                                                            onClick={() => {
+                                                                if (
+                                                                    confirm(
+                                                                        `Unlink the map location for ${selectedTarget?.path}? The cemetery record will remain.`,
+                                                                    )
+                                                                ) {
+                                                                    void save(true);
+                                                                }
+                                                            }}
+                                                        >
+                                                            Unlink
+                                                        </button>
                                                     )}
                                                 </div>
                                             )}
-                                            <div className="flex flex-wrap gap-2">
-                                                <button
-                                                    disabled={!selectedTarget}
-                                                    className="rounded border p-2"
-                                                    onClick={() => {
-                                                        setMode('pin');
-                                                        setDraft([]);
-                                                        canvas.current?.scrollIntoView({ block: 'nearest' });
-                                                    }}
-                                                >
-                                                    Place pin on map
-                                                </button>
-                                                {selectedPin && (
-                                                    <button
-                                                        type="button"
-                                                        className="rounded border p-2"
-                                                        disabled={!loaded.current}
-                                                        onClick={startCapture}
-                                                    >
-                                                        Use current location
-                                                    </button>
-                                                )}
-                                                <button
-                                                    disabled={!selectedTarget}
-                                                    className="rounded border p-2"
-                                                    onClick={() => {
-                                                        setMode('polygon');
-                                                        setDraft([]);
-                                                    }}
-                                                >
-                                                    Draw boundary
-                                                </button>
-                                            </div>
-                                            <p className="text-sm">
-                                                {mode === 'view'
-                                                    ? 'Choose a record and drawing tool.'
-                                                    : `Click the map to add ${mode === 'pin' ? 'a pin' : 'corners'}. Save when finished.`}
-                                            </p>
-                                            <button
-                                                className="rounded border px-2"
-                                                disabled={!draft.length}
-                                                onClick={() => setDraft((p) => p.slice(0, -1))}
-                                            >
-                                                Undo point
-                                            </button>
-                                            <button
-                                                className="ml-2 rounded border px-2"
-                                                disabled={!existing?.points.length}
-                                                onClick={() => {
-                                                    setDraft(existing?.points || []);
-                                                    setMode('view');
-                                                }}
-                                            >
-                                                Adjust saved points
-                                            </button>
-                                            {draft.length > 0 && (
-                                                <button className="ml-2 rounded border px-2" onClick={resetManualDraft}>
-                                                    Discard draft
-                                                </button>
-                                            )}
-                                            <p className="text-xs text-slate-600">Drag red points to adjust. Changes are not stored until Save.</p>
-                                            <label className="block">
-                                                Change reason
-                                                <input
-                                                    className="w-full rounded border p-2"
-                                                    value={reason}
-                                                    onChange={(e) => setReason(e.target.value)}
-                                                />
-                                            </label>
-                                            <button
-                                                className="rounded bg-blue-700 p-2 text-white disabled:opacity-40"
-                                                disabled={busy || !selectedTarget || !reason.trim() || !draft.length}
-                                                onClick={() => void save()}
-                                            >
-                                                Save location
-                                            </button>
-                                            <button
-                                                className="ml-2 rounded border p-2"
-                                                disabled={busy || !existing?.points.length || !reason.trim()}
-                                                onClick={() => {
-                                                    if (
-                                                        confirm(
-                                                            `Unlink the map location for ${selectedTarget?.path}? The cemetery record will remain.`,
-                                                        )
-                                                    )
-                                                        void save(true);
-                                                }}
-                                            >
-                                                Unlink
-                                            </button>
                                         </fieldset>
                                     </details>
                                     <WalkingNetworkEditor
                                         network={walkingNetwork}
                                         draft={walkingDraft}
                                         plots={plotsInScope}
+                                        canChoosePlot={Boolean(area.blockId)}
                                         plotScopeHint={plotScopeHint}
+                                        onRetryPlots={inventory?.failed ? () => setBlockRetry((retry) => retry + 1) : undefined}
                                         notice={walkingNotice}
                                         disabled={captureActive || busy}
                                         onDraftChange={editWalking}
@@ -1342,7 +1441,9 @@ export default function CemeteryMap({
                     <section className="cemetery-map-panel" aria-label="Cemetery site plan">
                         <header>
                             <strong>{site.name}</strong>
-                            <span>{data.locations.filter((location) => location.points.length).length} mapped locations</span>
+                            <span>
+                                {mappedCount} mapped {mappedCount === 1 ? 'location' : 'locations'}
+                            </span>
                         </header>
                         {capture && (
                             <section className="cemetery-map-capture" aria-labelledby="cemetery-capture-heading">
@@ -1427,7 +1528,7 @@ export default function CemeteryMap({
                         )}
                         <div className="cemetery-map-canvas relative isolate">
                             <div ref={canvas} className="absolute inset-0 z-0" aria-label="Cemetery map" />
-                            <MapCompass />
+                            <MapCompass compactOnMobile />
                         </div>
                         <footer className="cemetery-map-legend">
                             {Object.entries({
