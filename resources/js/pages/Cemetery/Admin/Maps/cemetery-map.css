@@ -91,10 +91,22 @@
 }
 
 @container (max-width: 420px) {
+    .cemetery-map-toolbar {
+        display: grid;
+        gap: 6px;
+    }
+
+    .cemetery-map-modes,
     .cemetery-map-view-actions {
         width: 100%;
         margin-inline-start: 0;
     }
+
+    .cemetery-map-toolbar .cemetery-map-button {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
 }
 
 .cemetery-map-layers {
@@ -323,6 +335,16 @@
     gap: 8px 14px;
     padding: 12px 16px;
     font-size: 12px;
+}
+
+@container (max-width: 420px) {
+    .cemetery-map-panel > header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+        padding: 10px 12px;
+        overflow-wrap: anywhere;
+    }
 }
 
 .cemetery-map-capture {

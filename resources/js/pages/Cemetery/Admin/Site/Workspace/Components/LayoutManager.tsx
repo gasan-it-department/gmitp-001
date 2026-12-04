@@ -29,12 +29,14 @@ interface Props {
     onViewPlots: () => void;
 }
 
+const layoutActionClass = 'h-auto min-h-11 min-w-0 px-2.5 text-xs whitespace-normal @lg/layout:px-3 @lg/layout:text-sm';
+
 export function LayoutManager({ site, layout, municipalitySlug, typeOptions, onViewPlots }: Props) {
     const active = site.status === 'active';
 
     return (
-        <section className="space-y-4">
-            <div className="flex flex-col gap-3 rounded-xl border border-[#dce2da] bg-white p-4 @xl:flex-row @xl:items-center @xl:justify-between">
+        <section className="@container/layout space-y-4">
+            <div className="flex flex-col gap-3 rounded-xl border border-[#dce2da] bg-white p-3 @lg/layout:p-4 @xl/layout:flex-row @xl/layout:items-center @xl/layout:justify-between">
                 <div>
                     <h2 className="text-lg font-semibold text-slate-900">Cemetery Layout</h2>
                     <p className="text-sm text-slate-500">Build the site in the same order staff use on paper: Section, Block, then Lots.</p>
@@ -59,18 +61,22 @@ export function LayoutManager({ site, layout, municipalitySlug, typeOptions, onV
                 <div className="space-y-4">
                     {layout.map((section) => (
                         <div key={section.id} className="min-w-0 overflow-hidden rounded-xl border border-[#dce2da] bg-white wrap-anywhere">
-                            <div className="border-b border-[#e5ebe5] bg-[#edf4ef] p-4">
-                                <div className="flex flex-col gap-3 @3xl:flex-row @3xl:items-start @3xl:justify-between">
+                            <div className="border-b border-[#e5ebe5] bg-[#edf4ef] p-3 @lg/layout:p-4">
+                                <div className="flex flex-col gap-3 @3xl/layout:flex-row @3xl/layout:items-start @3xl/layout:justify-between">
                                     <div>
-                                        <div className="flex items-center gap-2">
-                                            <Layers3 className="h-4 w-4 text-emerald-700" />
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <Layers3 aria-hidden="true" className="size-4 shrink-0 text-emerald-700" />
                                             <h3 className="font-semibold text-slate-900">{section.name}</h3>
                                             <StatusPill status={section.status} />
                                         </div>
                                         {section.description && <p className="mt-1 text-sm text-slate-500">{section.description}</p>}
                                     </div>
                                     {active && (
-                                        <div className="flex flex-wrap gap-2">
+                                        <div
+                                            role="group"
+                                            aria-label="Section actions"
+                                            className="grid auto-cols-fr grid-flow-col gap-2 @lg/layout:flex @lg/layout:flex-wrap"
+                                        >
                                             <EditSectionDialog siteId={site.id} section={section} municipalitySlug={municipalitySlug} />
                                             {section.status === 'active' && (
                                                 <CreateBlockDialog siteId={site.id} section={section} municipalitySlug={municipalitySlug} />
@@ -126,14 +132,14 @@ function BlockRow({
     onViewPlots: () => void;
 }) {
     return (
-        <div className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 flex-col gap-3 p-3 @lg/layout:p-4 @5xl/layout:flex-row @5xl/layout:items-center @5xl/layout:justify-between">
             <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                    <Rows3 className="h-4 w-4 text-slate-500" />
+                    <Rows3 aria-hidden="true" className="size-4 shrink-0 text-slate-500" />
                     <p className="font-medium text-slate-900">{block.name}</p>
                     <StatusPill status={block.status} />
                 </div>
-                <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                <div aria-label="Plot counts" role="group" className="mt-2 grid grid-cols-2 gap-1.5 text-xs @lg/layout:flex @lg/layout:flex-wrap">
                     <CountPill label="Total" value={block.counts.total} />
                     <CountPill label="Available" value={block.counts.available} tone="emerald" />
                     <CountPill label="Occupied" value={block.counts.occupied} tone="rose" />
@@ -141,9 +147,13 @@ function BlockRow({
                 </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={onViewPlots}>
-                    <Eye className="mr-2 h-4 w-4" />
+            <div
+                role="group"
+                aria-label="Block actions"
+                className={`grid min-w-0 gap-2 ${active ? 'grid-cols-2' : 'grid-cols-1'} @lg/layout:flex @lg/layout:flex-wrap`}
+            >
+                <Button type="button" variant="outline" className={layoutActionClass} onClick={onViewPlots}>
+                    <Eye aria-hidden="true" />
                     View Plots
                 </Button>
                 {active && (
@@ -206,8 +216,8 @@ function EditBlockDialog({
     return (
         <Dialog open={open} onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : close())}>
             <DialogTrigger asChild>
-                <Button type="button" variant="outline" onClick={openDialog}>
-                    <Pencil className="mr-2 h-4 w-4" />
+                <Button type="button" variant="outline" className={layoutActionClass} onClick={openDialog}>
+                    <Pencil aria-hidden="true" />
                     Edit Block
                 </Button>
             </DialogTrigger>
@@ -270,8 +280,8 @@ function EditSectionDialog({ siteId, section, municipalitySlug }: { siteId: stri
     return (
         <Dialog open={open} onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : close())}>
             <DialogTrigger asChild>
-                <Button type="button" variant="outline" onClick={openDialog}>
-                    <Pencil className="mr-2 h-4 w-4" />
+                <Button type="button" variant="outline" className={layoutActionClass} onClick={openDialog}>
+                    <Pencil aria-hidden="true" />
                     Edit Section
                 </Button>
             </DialogTrigger>
@@ -385,8 +395,8 @@ function CreateBlockDialog({ siteId, section, municipalitySlug }: { siteId: stri
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button variant="outline">
-                    <Plus className="mr-2 h-4 w-4" />
+                <Button variant="outline" className={layoutActionClass}>
+                    <Plus aria-hidden="true" />
                     Create Block
                 </Button>
             </DialogTrigger>
@@ -474,8 +484,8 @@ function BulkGeneratePlotsDialog({
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button className="bg-emerald-700 hover:bg-emerald-800">
-                    <Boxes className="mr-2 h-4 w-4" />
+                <Button className={`${layoutActionClass} bg-emerald-700 hover:bg-emerald-800`}>
+                    <Boxes aria-hidden="true" />
                     Generate Plots
                 </Button>
             </DialogTrigger>
@@ -682,9 +692,9 @@ function GenerateApartmentNichesDialog({
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button variant="outline" className="border-emerald-200 text-emerald-700 hover:bg-emerald-50">
-                    <Boxes className="mr-2 h-4 w-4" />
-                    Generate Apartment Niches
+                <Button variant="outline" className={`${layoutActionClass} border-emerald-200 text-emerald-700 hover:bg-emerald-50`}>
+                    <Boxes aria-hidden="true" />
+                    <span>Generate Apartment Niches</span>
                 </Button>
             </DialogTrigger>
             <PlotGeneratorContent
@@ -864,7 +874,7 @@ function CountPill({ label, value, tone = 'slate' }: { label: string; value: num
     };
 
     return (
-        <span className={`rounded-full px-2 py-1 font-medium ${classes[tone]}`}>
+        <span className={`rounded-md px-2 py-1.5 font-medium @lg/layout:rounded-full @lg/layout:py-1 ${classes[tone]}`}>
             {label}: <span className="tabular-nums">{value}</span>
         </span>
     );

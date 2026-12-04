@@ -1,5 +1,5 @@
 import PublicLayout from '@/layouts/Public/PublicLayout';
-import { MapPin, Search } from 'lucide-react';
+import { Check, ChevronRight, MapPin, Search } from 'lucide-react';
 import { useRef, useState } from 'react';
 import '../Admin/Maps/cemetery-map.css';
 import type { WalkingGraph } from '../Admin/Maps/walking-network';
@@ -31,8 +31,10 @@ export default function GraveLocator({
     const isGasan = municipality === 'gasan-4905';
     const title = isGasan ? 'GASAN MEMORIAL HERITAGE PARK' : 'Find a grave';
     const [selected, setSelected] = useState<number | null>(null);
+    const [pinPulse, setPinPulse] = useState(0);
     const [browseSiteId, setBrowseSiteId] = useState('');
     const mapHeading = useRef<HTMLHeadingElement>(null);
+    const resultsHeading = useRef<HTMLHeadingElement>(null);
     const place = selected === null ? null : (results[selected] ?? null);
     const imagesFor = (siteId: string) => images.filter((image) => image.site_id === siteId);
     const site = place
@@ -47,11 +49,17 @@ export default function GraveLocator({
 
     const selectResult = (index: number) => {
         setSelected(index);
+        setPinPulse((pulse) => pulse + 1);
         setBrowseSiteId(results[index].site_id);
         if (window.matchMedia('(width < 64rem)').matches) {
             mapHeading.current?.focus({ preventScroll: true });
             mapHeading.current?.scrollIntoView({ block: 'start' });
         }
+    };
+
+    const focusResults = () => {
+        resultsHeading.current?.focus({ preventScroll: true });
+        resultsHeading.current?.scrollIntoView({ block: 'start' });
     };
 
     return (
@@ -100,45 +108,51 @@ export default function GraveLocator({
                                     </p>
                                 )}
                                 {results.length > 0 && (
-                                    <div className="mt-4 space-y-2 border-t border-(--map-border) pt-3">
-                                        <h3 className="text-sm font-semibold">Search results</h3>
+                                    <div id="locator-search-results" className="mt-4 space-y-2 border-t border-(--map-border) pt-3">
+                                        <h3 ref={resultsHeading} tabIndex={-1} className="scroll-mt-20 text-sm font-semibold">
+                                            Search results
+                                        </h3>
+                                        <p className="text-sm text-(--map-muted)">Tap a name to show its location on the map.</p>
                                         {more && (
                                             <p className="text-xs text-(--map-muted)">
                                                 Showing the first 25 matches. Add another part of the name to narrow the search.
                                             </p>
                                         )}
                                         <ul className="space-y-2 lg:max-h-[28rem] lg:overflow-y-auto lg:p-1">
-                                            {results.map((result, i) => (
-                                                <li key={i}>
-                                                    <button
-                                                        type="button"
-                                                        className="block min-h-11 w-full rounded-lg border border-(--map-border) bg-[#fafbf7] p-3 text-left text-sm wrap-anywhere hover:border-[#8db6a8] aria-pressed:border-[#1c5b50] aria-pressed:bg-[#edf6f1]"
-                                                        aria-pressed={selected === i}
-                                                        aria-controls="locator-map-panel"
-                                                        onClick={() => selectResult(i)}
-                                                    >
-                                                        <strong className="block">{result.name}</strong>
-                                                        <span className="block text-xs text-(--map-muted)">
-                                                            {[result.site, result.apartment, result.plot].filter(Boolean).join(' / ')}
-                                                        </span>
-                                                        {result.death && (
-                                                            <span className="block text-xs text-(--map-muted)">Died {result.death}</span>
-                                                        )}
-                                                        <span className="mt-1 block text-xs font-semibold">
-                                                            {result.points.length
-                                                                ? 'Show on map'
-                                                                : hasLocatorMap(
-                                                                        result,
-                                                                        walkingBySite[result.site_id],
-                                                                        cemeteries.find(({ id }) => id === result.site_id),
-                                                                        imagesFor(result.site_id),
-                                                                    )
-                                                                  ? 'Show cemetery map'
-                                                                  : 'View details'}
-                                                        </span>
-                                                    </button>
-                                                </li>
-                                            ))}
+                                            {results.map((result, i) => {
+                                                const isSelected = selected === i;
+                                                const hasExactLocation =
+                                                    result.points.length > 0 &&
+                                                    (result.precision === 'Plot location' || result.precision === 'Apartment location');
+                                                const Indicator = isSelected ? Check : ChevronRight;
+                                                return (
+                                                    <li key={i}>
+                                                        <button
+                                                            type="button"
+                                                            className="relative block min-h-11 w-full cursor-pointer rounded-lg border border-(--map-border) bg-[#fafbf7] p-3 text-left text-sm wrap-anywhere hover:border-[#8db6a8] hover:bg-[#f0f6f1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1c5b50] aria-pressed:border-[#1c5b50] aria-pressed:bg-[#edf6f1]"
+                                                            aria-pressed={isSelected}
+                                                            aria-controls="locator-map-panel"
+                                                            onClick={() => selectResult(i)}
+                                                        >
+                                                            <Indicator
+                                                                aria-hidden="true"
+                                                                size={18}
+                                                                className="absolute top-3 right-3 text-[#1c5b50]"
+                                                            />
+                                                            <strong className="block pr-6">{result.name}</strong>
+                                                            <span className="block text-xs text-(--map-muted)">
+                                                                {[result.site, result.apartment, result.plot].filter(Boolean).join(' / ')}
+                                                            </span>
+                                                            {result.death && (
+                                                                <span className="block text-xs text-(--map-muted)">Died {result.death}</span>
+                                                            )}
+                                                            <span className="mt-2 inline-block rounded-md bg-[#e5f1eb] px-2 py-1 text-xs font-semibold text-[#194b41]">
+                                                                {isSelected ? 'Selected' : hasExactLocation ? 'Show on map' : 'View burial details'}
+                                                            </span>
+                                                        </button>
+                                                    </li>
+                                                );
+                                            })}
                                         </ul>
                                     </div>
                                 )}
@@ -184,6 +198,22 @@ export default function GraveLocator({
                                                 <p>{site?.name}</p>
                                             )}
                                             {!!site?.pins.length && <p>Select a dot for the plot label. Select a numbered group to zoom in.</p>}
+                                            {results.length > 0 && (
+                                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-teal-950">
+                                                    <div>
+                                                        <p className="font-semibold">No result selected</p>
+                                                        <p>Choose a name to view its burial details and any mapped location.</p>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        className="min-h-11 rounded-md bg-[#1c5b50] px-3 text-sm font-semibold text-white hover:bg-[#183e37] focus-visible:outline-2 focus-visible:outline-offset-2"
+                                                        aria-controls="locator-search-results"
+                                                        onClick={focusResults}
+                                                    >
+                                                        Choose a result
+                                                    </button>
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </div>
@@ -196,6 +226,7 @@ export default function GraveLocator({
                                         overview={site}
                                         streetMap={streetMap}
                                         viewBounds={viewBounds}
+                                        pinPulse={pinPulse}
                                         hideCompassOnMobile
                                         scrollWheelZoom
                                     />

@@ -15,6 +15,7 @@ type SearchResult = {
 
 export function CemeteryMapSearch({
     areaOnly = false,
+    hidden = false,
     endpoint,
     targets,
     area,
@@ -25,6 +26,7 @@ export function CemeteryMapSearch({
     onSelect,
 }: {
     areaOnly?: boolean;
+    hidden?: boolean;
     endpoint: string;
     targets: MapTarget[];
     area: MapArea;
@@ -43,7 +45,7 @@ export function CemeteryMapSearch({
     const revision = submitted?.unmappedOnly ? locationRevision : 0;
 
     useEffect(() => {
-        if (!submitted) return;
+        if (areaOnly || hidden || !submitted) return;
         const request = new AbortController();
         setSearching(true);
         setError('');
@@ -70,7 +72,9 @@ export function CemeteryMapSearch({
                 if (!request.signal.aborted) setSearching(false);
             });
         return () => request.abort();
-    }, [endpoint, submitted, revision]);
+    }, [areaOnly, hidden, endpoint, submitted, revision]);
+
+    if (hidden) return null;
 
     const clearResults = () => {
         setSubmitted(null);
