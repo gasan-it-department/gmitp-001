@@ -79,30 +79,28 @@ class ListPlotInventoryReportAction
     private function baseQuery(string $municipalId, PlotInventoryReportFiltersDto $filters): Builder
     {
         return Plot::query()
+            ->select('cemetery_plots.*')
             ->with(['cemeterySite', 'block.section'])
             ->withCount([
                 'interments as active_interments_count' => fn (Builder $query) => $query->active(),
                 'slots as occupied_slots_count' => fn (Builder $query) => $query
                     ->whereHas('interments', fn (Builder $intermentQuery) => $intermentQuery->active()),
             ])
-            ->where('municipal_id', $municipalId)
-            ->when($filters->siteId, fn (Builder $query, string $siteId) => $query->where('cemetery_site_id', $siteId))
-            ->when($filters->blockId, fn (Builder $query, string $blockId) => $query->where('block_id', $blockId))
+            ->forMunicipality($municipalId)
+            ->when($filters->siteId, fn (Builder $query, string $siteId) => $query->where('cemetery_plots.cemetery_site_id', $siteId))
+            ->when($filters->blockId, fn (Builder $query, string $blockId) => $query->where('cemetery_plots.block_id', $blockId))
             ->when($filters->sectionId, fn (Builder $query, string $sectionId) => $query
                 ->whereHas('block', fn (Builder $blockQuery) => $blockQuery->where('section_id', $sectionId)))
-            ->when($filters->type, fn (Builder $query, string $type) => $query->where('type', $type))
-            ->when($filters->status, fn (Builder $query, string $status) => $query->where('status', $status))
-            ->when($filters->occupancyMode, fn (Builder $query, string $mode) => $query->where('occupancy_mode', $mode))
+            ->when($filters->type, fn (Builder $query, string $type) => $query->where('cemetery_plots.type', $type))
+            ->when($filters->status, fn (Builder $query, string $status) => $query->where('cemetery_plots.status', $status))
+            ->when($filters->occupancyMode, fn (Builder $query, string $mode) => $query->where('cemetery_plots.occupancy_mode', $mode))
             ->when($filters->scope === PlotInventoryReportFiltersDto::SCOPE_ASSIGNABLE, fn (Builder $query) => $query
-                ->whereNotNull('status')
-                ->where('occupancy_mode', '!=', PlotOccupancyMode::SLOTTED->value))
+                ->whereNotNull('cemetery_plots.status')
+                ->where('cemetery_plots.occupancy_mode', '!=', PlotOccupancyMode::SLOTTED->value))
             ->when($filters->scope === PlotInventoryReportFiltersDto::SCOPE_CONTAINERS, fn (Builder $query) => $query
-                ->where('occupancy_mode', PlotOccupancyMode::SLOTTED->value))
-            ->orderBy('cemetery_site_id')
-            ->orderBy('name')
-            ->orderBy('level')
-            ->orderBy('row')
-            ->orderBy('position');
+                ->where('cemetery_plots.occupancy_mode', PlotOccupancyMode::SLOTTED->value))
+            ->orderBy('cemetery_plots.cemetery_site_id')
+            ->inInventoryOrder();
     }
 
     private function mapRow(Plot $plot): array

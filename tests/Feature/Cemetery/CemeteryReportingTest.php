@@ -216,6 +216,33 @@ it('reports assignable plots separately from apartment containers', function () 
         ->and($containers[0]['plot_label'])->toBe('APARTMENT A');
 });
 
+it('sorts plot inventory by lot number before pagination and in exports', function () {
+    foreach (['LOT 10', 'LOT 2A', 'LOT 3', 'LOT 11', 'LOT 1', 'LOT 2'] as $name) {
+        reportPlot($this->gasan, $this->gasanBlock, $name, 'available');
+    }
+    reportPlot($this->gasan, $this->gasanBlock, 'LOT 4', 'maintenance');
+
+    $section = DB::table('cemetery_blocks')->where('id', $this->gasanBlock)->value('section_id');
+    $filters = PlotInventoryReportFiltersDto::fromArray([
+        'site_id' => DB::table('cemetery_sections')->where('id', $section)->value('cemetery_site_id'),
+        'section_id' => $section,
+        'block_id' => $this->gasanBlock,
+        'status' => 'available',
+        'per_page' => 3,
+    ]);
+    $action = new ListPlotInventoryReportAction;
+
+    $first = $action->execute($this->gasan, $filters);
+    request()->query->set('page', 2);
+    $second = $action->execute($this->gasan, $filters);
+
+    expect($first->total())->toBe(6)
+        ->and(array_column($first->items(), 'plot_label'))->toBe(['LOT 1', 'LOT 2', 'LOT 2A'])
+        ->and(array_column($second->items(), 'plot_label'))->toBe(['LOT 3', 'LOT 10', 'LOT 11'])
+        ->and(array_column($action->exportRows($this->gasan, $filters), 3))
+        ->toBe(['LOT 1', 'LOT 2', 'LOT 2A', 'LOT 3', 'LOT 10', 'LOT 11']);
+});
+
 it('reports missing documents for verified decedents and excludes complete or cross-tenant records', function () {
     $missing = reportDecedent($this->gasan, 'GOKU', 'SON', registry: 'REG-1');
     $complete = reportDecedent($this->gasan, 'VEGETA', 'PRINCE', registry: 'REG-2');
