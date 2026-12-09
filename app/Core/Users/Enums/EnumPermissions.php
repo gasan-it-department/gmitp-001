@@ -102,6 +102,11 @@ enum EnumPermissions: string
     case FACILITY_MANAGE = 'facility.manage';
     case FACILITY_PUBLISH = 'facility.publish';
     case FACILITY_DELETE = 'facility.delete';
+    case ESTABLISHMENT_ACCESS = 'establishment.access';
+    case ESTABLISHMENT_VIEW = 'establishment.view';
+    case ESTABLISHMENT_MANAGE = 'establishment.manage';
+    case ESTABLISHMENT_PUBLISH = 'establishment.publish';
+    case ESTABLISHMENT_DELETE = 'establishment.delete';
 
     // --- Reserved for delegation (NOT seeded yet) -------------------------
     // Uncomment + add labels + re-seed when you let municipal admins manage
@@ -169,6 +174,11 @@ enum EnumPermissions: string
             self::FACILITY_MANAGE => 'Facilities - Manage Details and Schedules',
             self::FACILITY_PUBLISH => 'Facilities - Publish',
             self::FACILITY_DELETE => 'Facilities - Delete',
+            self::ESTABLISHMENT_ACCESS => 'Establishments',
+            self::ESTABLISHMENT_VIEW => 'Establishments - View',
+            self::ESTABLISHMENT_MANAGE => 'Establishments - Manage Listings',
+            self::ESTABLISHMENT_PUBLISH => 'Establishments - Publish',
+            self::ESTABLISHMENT_DELETE => 'Establishments - Delete',
         };
     }
 
@@ -229,6 +239,11 @@ enum EnumPermissions: string
             self::FACILITY_MANAGE,
             self::FACILITY_PUBLISH,
             self::FACILITY_DELETE => EnumPermissionModule::FACILITY,
+            self::ESTABLISHMENT_ACCESS,
+            self::ESTABLISHMENT_VIEW,
+            self::ESTABLISHMENT_MANAGE,
+            self::ESTABLISHMENT_PUBLISH,
+            self::ESTABLISHMENT_DELETE => EnumPermissionModule::ESTABLISHMENT,
         };
     }
 
@@ -248,6 +263,8 @@ enum EnumPermissions: string
             self::CEMETERY_MAPS_MANAGE => [self::CEMETERY_ACCESS->value],
             self::FACILITY_VIEW => [self::FACILITY_ACCESS->value],
             self::FACILITY_MANAGE, self::FACILITY_PUBLISH, self::FACILITY_DELETE => [self::FACILITY_ACCESS->value, self::FACILITY_VIEW->value],
+            self::ESTABLISHMENT_VIEW => [self::ESTABLISHMENT_ACCESS->value],
+            self::ESTABLISHMENT_MANAGE, self::ESTABLISHMENT_PUBLISH, self::ESTABLISHMENT_DELETE => [self::ESTABLISHMENT_ACCESS->value, self::ESTABLISHMENT_VIEW->value],
             self::GOODS_DISTRIBUTION_INVENTORY_VIEW => [self::GOODS_DISTRIBUTION_ACCESS->value],
             self::GOODS_DISTRIBUTION_REQUESTS_VIEW => [self::GOODS_DISTRIBUTION_ACCESS->value],
             self::GOODS_DISTRIBUTION_BULK_VIEW => [self::GOODS_DISTRIBUTION_ACCESS->value],

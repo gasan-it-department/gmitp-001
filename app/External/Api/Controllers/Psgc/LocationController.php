@@ -46,6 +46,7 @@ class LocationController extends Controller
     {
         return DB::table('psgc_barangays')
             ->where('municipality_id', $municipalId) // Fixed from municipality_code
+            ->whereNull('deleted_at')
             ->orderBy('name')
             ->get(['id', 'psgc_code', 'name']);
     }

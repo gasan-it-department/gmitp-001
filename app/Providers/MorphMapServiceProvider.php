@@ -82,6 +82,7 @@ class MorphMapServiceProvider extends ServiceProvider
             'announcement' => Announcement::class,
             'event' => Event::class,
             'facility' => \App\Core\Facility\Models\Facility::class,
+            'establishment' => \App\Core\Establishment\Models\Establishment::class,
             'municipality' => Municipality::class,
             'municipality_settings' => MunicipalitySettings::class,
             'official' => Official::class,

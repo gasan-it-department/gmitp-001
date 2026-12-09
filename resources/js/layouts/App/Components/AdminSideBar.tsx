@@ -262,6 +262,12 @@ export function AdminSidebar({ ...props }: React.ComponentProps<typeof Sidebar>)
             icon: Palmtree,
             items: [
                 {
+                    title: 'Establishments',
+                    url: `/${currentMunicipality.slug}/admin/establishments`,
+                    icon: Building2,
+                    permission: 'establishment.view',
+                },
+                {
                     title: 'Tourism Assets',
                     url: tourism.admin.asset.list.url({ municipality: currentMunicipality.slug }),
                     icon: Palmtree,

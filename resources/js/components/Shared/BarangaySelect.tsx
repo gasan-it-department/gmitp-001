@@ -1,7 +1,7 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { PsgcBarangay } from '@/Core/Types/Psgc/psgc';
 import psgc from '@/routes/psgc';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 interface BarangaySelection {
     name: string;
@@ -18,6 +18,7 @@ interface BarangaySelectProps {
     showLabel?: boolean;
     useNameAsValue?: boolean;
     includeAny?: boolean;
+    emptyOptionLabel?: string;
     error?: string;
     required?: boolean;
 }
@@ -30,9 +31,11 @@ export function BarangaySelect({
     showLabel = true,
     useNameAsValue = false,
     includeAny = false,
+    emptyOptionLabel,
     error,
     required = false,
 }: BarangaySelectProps) {
+    const triggerId = useId();
     const [barangays, setBarangays] = useState<PsgcBarangay[]>([]);
 
     useEffect(() => {
@@ -46,12 +49,13 @@ export function BarangaySelect({
             .then(setBarangays);
     }, [municipalityId]);
 
-    const displayValue = includeAny && !value ? ANY : value;
+    const emptyLabel = emptyOptionLabel ?? (includeAny ? 'Any Barangay' : undefined);
+    const displayValue = emptyLabel && !value ? ANY : value;
 
     return (
         <div className="space-y-1">
             {showLabel && (
-                <label className="mb-1 flex items-center gap-1 text-[11px] font-semibold tracking-wide text-gray-600 uppercase">
+                <label htmlFor={triggerId} className="mb-1 flex items-center gap-1 text-[11px] font-semibold tracking-wide text-gray-600 uppercase">
                     Barangay
                     {required && <span className="text-red-500">*</span>}
                 </label>
@@ -60,7 +64,7 @@ export function BarangaySelect({
                 disabled={disabled || !municipalityId}
                 value={displayValue}
                 onValueChange={(val) => {
-                    if (includeAny && val === ANY) {
+                    if (emptyLabel && val === ANY) {
                         onChange({ name: '', psgc_code: '' });
                         return;
                     }
@@ -68,11 +72,11 @@ export function BarangaySelect({
                     if (found) onChange({ name: found.name, psgc_code: found.psgc_code });
                 }}
             >
-                <SelectTrigger className="h-10">
+                <SelectTrigger id={triggerId} aria-label={showLabel ? undefined : 'Barangay'} className="h-10">
                     <SelectValue placeholder="Select Barangay..." />
                 </SelectTrigger>
                 <SelectContent className="max-h-[300px] overflow-y-auto">
-                    {includeAny && <SelectItem value={ANY}>Any Barangay</SelectItem>}
+                    {emptyLabel && <SelectItem value={ANY}>{emptyLabel}</SelectItem>}
                     {barangays.map((b) => (
                         <SelectItem key={b.id} value={useNameAsValue ? b.name : b.psgc_code}>
                             {b.name}

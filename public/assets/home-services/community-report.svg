@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 120" fill="none" stroke="#334155" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <title>A street lamp and a map pin</title>
+  <path d="M155 12a21 21 0 0 1 21 21c0 15-21 37-21 37s-21-22-21-37a21 21 0 0 1 21-21Z" fill="#334155" fill-opacity=".07"/>
+  <circle cx="155" cy="33" r="7"/>
+  <path d="M68 91V39a12 12 0 0 1 12-12h12"/>
+  <path d="M92 27h7a9 9 0 0 1 9 9H85v-2a7 7 0 0 1 7-7Z" fill="#334155" fill-opacity=".07"/>
+  <path d="M90 44l-3 5m10-5v6m7-6l3 5" opacity=".55"/>
+  <path d="M53 96h25l29-21h29l41 21h16M48 109h34l32-34m14 0 37 34h28"/>
+  <path d="M120 83v4m1 6v5m1 7v4" opacity=".65"/>
+  <path d="M190 59v10m-5-5h10" opacity=".55"/>
+</svg>

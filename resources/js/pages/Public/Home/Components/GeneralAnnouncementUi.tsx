@@ -45,7 +45,9 @@ export default function GeneralAnnouncement({ announcements }: Props) {
             <div className="flex flex-1 flex-col">
                 <div className="mb-6 rounded-lg border border-border/60 bg-muted/20 px-5 py-4">
                     <span className="text-xs font-bold tracking-widest text-primary uppercase">Mga Update ng Munisipyo</span>
-                    <h2 className="font-heading mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Mga Pangkalahatang Anunsyo</h2>
+                    <h2 className="mt-1 font-georgia text-2xl leading-tight font-medium tracking-tight text-foreground sm:text-3xl">
+                        Mga Pangkalahatang Anunsyo
+                    </h2>
                     <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
                         Manatiling updated sa mga mahalagang abiso, paalala, at impormasyon sa komunidad.
                     </p>

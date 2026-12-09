@@ -19,6 +19,7 @@ enum EnumPermissionModule: string
     case GOVERNMENT = 'government';
     case DEPARTMENT = 'department';
     case FACILITY = 'facility';
+    case ESTABLISHMENT = 'establishment';
 
     public function label(): string
     {
@@ -38,6 +39,7 @@ enum EnumPermissionModule: string
             self::GOVERNMENT => 'Government Management',
             self::DEPARTMENT => 'Department Management',
             self::FACILITY => 'Public Facilities',
+            self::ESTABLISHMENT => 'Establishments',
         };
     }
 
@@ -56,6 +58,7 @@ enum EnumPermissionModule: string
             self::GOVERNMENT => 90,
             self::DEPARTMENT => 100,
             self::FACILITY => 105,
+            self::ESTABLISHMENT => 106,
             self::MUNICIPALITY_SETTINGS => 110,
             self::USERS => 120,
             self::WEDDING => 130,

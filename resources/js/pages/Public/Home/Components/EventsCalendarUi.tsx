@@ -41,8 +41,10 @@ export default function EventsCalendarUi({ events }: Props) {
             <div className="mb-5 flex flex-col items-start justify-between gap-3 border-b border-primary/10 pb-4 sm:flex-row sm:items-center">
                 <div>
                     <span className="text-xs font-bold tracking-widest text-primary uppercase">Lugar ng Kaganapan</span>
-                    <h2 className="font-heading mt-1 text-xl font-bold text-foreground sm:text-2xl">Mga Paparating na Kaganapan</h2>
-                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">Mga aktibidad, programa, at pagtitipon ng komunidad sa munisipyo.</p>
+                    <h2 className="mt-1 font-georgia text-xl leading-tight font-medium text-foreground sm:text-2xl">Mga Paparating na Kaganapan</h2>
+                    <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                        Mga aktibidad, programa, at pagtitipon ng komunidad sa munisipyo.
+                    </p>
                 </div>
             </div>
 

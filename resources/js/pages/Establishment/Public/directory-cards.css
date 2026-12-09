@@ -1,0 +1,109 @@
+.est-directory.est-public > * {
+    max-width: 80rem;
+}
+
+.est-directory.est-scenic {
+    --paper: #1b211e;
+    --ink: #fff9ef;
+    --accent: #ffb475;
+    --line: rgb(255 255 255 / 25%);
+}
+
+.est-public .est-listing-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+    gap: clamp(0.9rem, 2vw, 1.4rem);
+    margin-block: 1.5rem;
+}
+
+.est-listing-grid > li {
+    max-width: 22rem;
+    min-width: 0;
+}
+
+.est-listing-card {
+    display: flex;
+    min-height: 100%;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 0.85rem;
+    background: color-mix(in srgb, var(--paper) 35%, white);
+    transition:
+        border-color 160ms ease,
+        box-shadow 160ms ease;
+}
+
+.est-listing-card:hover,
+.est-listing-card:focus-visible {
+    border-color: var(--accent);
+    box-shadow: 0 5px 16px color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
+.est-listing-photo {
+    position: relative;
+    display: grid;
+    aspect-ratio: 16 / 9;
+    place-items: center;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--accent) 9%, var(--paper));
+    color: var(--accent);
+}
+
+.est-public .est-listing-photo img {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    object-fit: cover;
+}
+
+.est-public .est-listing-photo small {
+    position: absolute;
+    inset-block-start: 0.75rem;
+    inset-inline-start: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper);
+    padding: 0.2rem 0.6rem;
+}
+
+.est-listing-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.9rem 1rem;
+}
+
+.est-public .est-listing-body h2 {
+    overflow-wrap: anywhere;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1.3rem;
+    font-weight: 500;
+    line-height: 1.2;
+}
+
+.est-listing-body p,
+.est-listing-action {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.82rem;
+}
+
+.est-listing-body p {
+    overflow-wrap: anywhere;
+    color: color-mix(in srgb, var(--ink) 80%, var(--paper));
+}
+
+.est-listing-body svg {
+    flex-shrink: 0;
+}
+
+.est-listing-action {
+    justify-content: space-between;
+    margin-top: auto;
+    padding-top: 0.65rem;
+    color: var(--accent);
+    font-weight: 600;
+}
