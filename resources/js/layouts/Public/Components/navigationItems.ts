@@ -1,4 +1,4 @@
-import { LucideIcon, Folders, House, Phone, MapPinned, Landmark, ShieldCheck, Bug } from "lucide-react";
+import { LucideIcon, Hotel, Folders, House, Phone, MapPinned, Landmark, ShieldCheck, Bug } from "lucide-react";
 import { travel, home, executiveOrders, contact } from '@/routes';
 import transparency from "@/routes/transparency";
 import { roster } from "@/routes/government";
@@ -32,6 +32,12 @@ export const useNavigation = (): NavigationItem[] => [
     id: "travel",
     disabled: true,
     badge: "Coming Soon"
+  },
+  {
+    title: "Hotels & Resorts",
+    route: ({ municipality }) => ({ url: `/${municipality}/establishments`, method: 'get' }),
+    icon: Hotel,
+    id: "establishments"
   },
   {
     title: "Government",

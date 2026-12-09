@@ -5,6 +5,7 @@ import feedback from '@/routes/feedback';
 import { Link } from '@inertiajs/react';
 import { ArrowRight, MessageSquare, Star } from 'lucide-react';
 import { useState } from 'react';
+import ServiceCardIllustration from '../ServiceCardIllustration';
 import { FeedbackFormDialog } from './FeedbackFormDialog';
 
 export default function FeedbackUi() {
@@ -23,35 +24,34 @@ export default function FeedbackUi() {
     const ratingsUrl = `/${currentMunicipality.slug}/feedback/client/department-ratings`;
 
     return (
-        <Card className="group flex h-full flex-col rounded-xl border border-primary/20 bg-white p-6 shadow-sm shadow-primary/5 transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md hover:shadow-primary/10 sm:p-7">
-            <CardContent className="flex h-full flex-col justify-between p-0">
-                <div className="flex items-start gap-4">
-                    <div className="flex items-center justify-center rounded-lg bg-primary/5 p-3 text-primary ring-1 ring-primary/20 transition-colors group-hover:bg-primary/10">
-                        <MessageSquare className="h-6 w-6" />
+        <Card className="relative isolate overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-4 shadow-none transition-colors hover:border-slate-300">
+            <ServiceCardIllustration name="feedback" />
+            <CardContent className="grid gap-3 p-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                <div className="flex min-w-0 items-start gap-3">
+                    <div className="grid size-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-slate-800">
+                        <MessageSquare className="size-5" />
                     </div>
 
                     <div>
-                        <h2 className="font-heading text-xl font-bold text-slate-950">Nais Naming Malaman ang Iyong Feedback</h2>
-                        <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                            Sabihin sa amin ang iyong naiisip - ang iyong feedback ay makakatulong upang mapabuti ang aming serbisyo.
-                        </p>
+                        <h3 className="font-heading text-base font-bold text-slate-950 sm:text-lg">Magpadala ng Feedback</h3>
+                        <p className="mt-1 text-sm leading-snug text-slate-600">Ibahagi ang iyong karanasan sa serbisyo ng munisipyo.</p>
                     </div>
                 </div>
 
-                <div className="mt-6 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-end">
-                    <Link
-                        href={ratingsUrl}
-                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 transition-all hover:border-primary/30 hover:bg-primary/5 hover:text-primary active:scale-[0.98]"
-                    >
-                        <Star size={16} />
-                        Tingnan ang Ratings
-                    </Link>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-[3.25rem] sm:flex-col sm:items-end sm:pl-0">
                     <Link
                         href={feedback.create.url(currentMunicipality.slug)}
-                        className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 transition-all hover:bg-primary/90 active:scale-[0.98] sm:w-auto"
+                        className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-slate-900 px-3 text-sm font-semibold text-white transition-colors hover:bg-slate-700 focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
-                        Magpadala ng Feedback
+                        Magpadala
                         <ArrowRight size={16} />
+                    </Link>
+                    <Link
+                        href={ratingsUrl}
+                        className="inline-flex min-h-9 items-center gap-1.5 px-1 text-sm font-medium text-slate-700 hover:underline"
+                    >
+                        <Star size={16} />
+                        Tingnan ang ratings
                     </Link>
                 </div>
 

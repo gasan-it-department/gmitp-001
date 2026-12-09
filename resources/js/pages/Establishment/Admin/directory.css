@@ -1,0 +1,287 @@
+.est-directory {
+    --paper: #fcfaf7;
+    --ink: #302b27;
+    --accent: #af460e;
+    --line: color-mix(in srgb, var(--ink) 19%, var(--paper));
+    background: var(--paper);
+    color: var(--ink);
+    width: 100%;
+    min-height: 100%;
+    padding: clamp(12px, 2vw, 28px);
+    container-type: inline-size;
+    min-width: 0;
+    flex: 1;
+    font-family: inherit;
+    font-size: 0.925rem;
+}
+.est-directory > * {
+    max-width: 100%;
+    margin-inline: auto;
+}
+.est-directory header,
+.est-directory footer,
+.est-directory .filters,
+.est-directory .photos {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+.est-directory header {
+    justify-content: space-between;
+    padding: 0.25rem 0;
+}
+.est-directory h1 {
+    font-family: var(--font-georgia);
+    margin: 4px 0;
+    font-size: clamp(27px, 3vw, 40px);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    font-weight: 500;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+.est-directory small,
+.est-directory dt,
+.est-directory th {
+    font-weight: 600;
+    font-size: 0.78rem;
+}
+.est-directory small {
+    color: var(--accent);
+}
+.est-directory .filters,
+.est-directory footer,
+.est-directory dl,
+.est-directory > p {
+    padding-block: 1rem;
+}
+.est-directory .filters input {
+    flex: 1 1 12rem;
+}
+.est-directory button,
+.est-directory select,
+.est-directory input:not([type='checkbox']),
+.est-directory textarea {
+    border: 1px solid var(--line);
+    border-radius: 0.4rem;
+    padding: 0.55rem 0.8rem;
+    background: var(--paper);
+    font: inherit;
+    color: var(--ink);
+    min-width: 0;
+}
+.est-directory button {
+    font-weight: 600;
+    cursor: pointer;
+}
+.est-directory button:hover {
+    border-color: var(--accent);
+}
+.est-directory button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--paper);
+}
+.est-directory button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+.est-directory :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.est-directory table {
+    width: 100%;
+    border-collapse: collapse;
+}
+.est-directory th,
+.est-directory td {
+    padding: 1rem 0.75rem;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+}
+.est-directory td:first-child {
+    font-weight: 600;
+}
+.est-directory .listing-entry {
+    position: relative;
+}
+.est-directory .listing-entry:hover,
+.est-directory .listing-entry:focus-within {
+    background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+}
+.est-directory .listing-link::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+}
+.est-directory .publication {
+    display: inline-block;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    padding: 0.15rem 0.6rem;
+    font-size: 0.8rem;
+}
+.est-directory .live,
+.est-directory [role='alert'] {
+    color: var(--accent);
+}
+.est-directory .panel,
+.est-directory article {
+    border: 1px solid var(--line);
+    border-radius: 0.6rem;
+    padding: clamp(1rem, 3vw, 2rem);
+    margin-top: 1rem;
+}
+.est-directory h2,
+.est-directory legend {
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+.est-directory fieldset h2 {
+    border-top: 1px solid var(--line);
+    padding-top: 1rem;
+    margin-top: 1.4rem;
+}
+.est-directory label {
+    display: grid;
+    gap: 0.35rem;
+    font-size: 0.875rem;
+    text-transform: none;
+}
+.est-directory label::first-letter,
+.est-directory dt::first-letter {
+    text-transform: uppercase;
+}
+.est-directory .grid-fields,
+.est-directory dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    margin-top: 0.7rem;
+}
+.est-directory textarea {
+    min-height: 5rem;
+}
+.est-directory dd {
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+.est-directory img {
+    width: 8rem;
+    height: 6rem;
+    object-fit: cover;
+    border-radius: 0.4rem;
+}
+.est-directory .photos {
+    margin-top: 1rem;
+}
+.est-directory footer {
+    justify-content: flex-end;
+}
+.est-directory footer > span {
+    margin-right: auto;
+}
+.est-directory .mobile-list {
+    display: none;
+}
+@container (max-width: 63.99rem) {
+    .est-directory .desktop-list {
+        display: none;
+    }
+    .est-directory .mobile-list {
+        display: block;
+    }
+    .est-directory article h2 {
+        margin: 0.65rem 0 0.2rem;
+    }
+    .est-directory article button {
+        margin-top: 0.8rem;
+    }
+    .est-directory .grid-fields,
+    .est-directory dl {
+        grid-template-columns: 1fr;
+    }
+    .est-directory .filters input {
+        flex-basis: 100%;
+    }
+}
+.est-directory small {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+.est-directory .heading-description {
+    font-size: 0.875rem;
+}
+.est-directory .status-tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+    margin-block: 1.25rem;
+}
+.est-directory .status-tiles button {
+    text-align: left;
+    min-height: 3.6rem;
+    border-radius: 0.75rem;
+    padding: 0.75rem 1rem;
+}
+.est-directory .status-tiles button[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--accent) 8%, var(--paper));
+    border-color: var(--accent);
+    color: var(--accent);
+}
+.est-directory .filters,
+.est-directory .desktop-list,
+.est-directory .panel,
+.est-directory article,
+.est-directory .status-tiles button {
+    background: color-mix(in srgb, var(--paper) 35%, white);
+}
+.est-directory .filters,
+.est-directory .desktop-list {
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    margin-block: 1rem;
+    overflow: hidden;
+}
+.est-directory .filters {
+    padding: 1rem;
+}
+.est-directory .filters h2 {
+    width: 100%;
+    font-size: 0.875rem;
+}
+.est-directory thead {
+    background: color-mix(in srgb, var(--accent) 5%, var(--paper));
+}
+.est-directory tr:last-child td {
+    border-bottom: 0;
+}
+.est-directory .live {
+    background: color-mix(in srgb, var(--accent) 9%, var(--paper));
+}
+@container (min-width:38rem) and (max-width:63.99rem) {
+    .est-directory .mobile-list {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.75rem;
+    }
+    .est-directory article {
+        margin: 0;
+    }
+}
+@container (max-width:32rem) {
+    .est-directory header > .primary {
+        width: 100%;
+    }
+    .est-directory .status-tiles button {
+        padding: 0.65rem;
+        font-size: 0.85rem;
+    }
+    .est-directory .filters select {
+        width: 100%;
+    }
+}
