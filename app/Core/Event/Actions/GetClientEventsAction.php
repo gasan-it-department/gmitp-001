@@ -13,7 +13,8 @@ class GetClientEventsAction
             ->with(['media'])
             ->where('municipal_id', $municipalId)
             ->where('is_published', true)
-            ->orderBy('start_datetime')
+            ->orderByDesc('start_datetime')
+            ->orderByDesc('id')
             ->paginate($perPage);
     }
 }
