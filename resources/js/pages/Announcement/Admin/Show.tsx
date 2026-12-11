@@ -5,6 +5,7 @@ import { Municipality } from '@/Core/Types/Municipality/MunicipalityTypes';
 import AppLayout from '@/layouts/App/AppLayout';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ArrowLeft, History, Pencil, Trash2 } from 'lucide-react';
+import { PublishButton, SendNotificationButton } from './Notification';
 
 type EnumOption = { value: string; label: string };
 
@@ -67,14 +68,6 @@ export default function AnnouncementAdminShow({ announcement }: Props) {
     const { currentMunicipality } = usePage<{ currentMunicipality: Municipality }>().props;
     const slug = currentMunicipality.slug;
 
-    const handleTogglePublish = () => {
-        router.patch(
-            `/api/announcement/${announcement.id}/publish`,
-            {},
-            { headers: { 'X-Municipality-Slug': slug }, preserveScroll: true },
-        );
-    };
-
     const handleDelete = () => {
         if (!confirm(`Delete "${announcement.title}"?`)) return;
 
@@ -89,16 +82,15 @@ export default function AnnouncementAdminShow({ announcement }: Props) {
             <Head title={`${announcement.title} — Announcement`} />
 
             <div className="m-6 max-w-4xl space-y-6">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <Link href={`/${slug}/admin/announcement`}>
                         <Button variant="ghost" size="sm">
                             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Announcements
                         </Button>
                     </Link>
-                    <div className="flex gap-2">
-                        <Button variant="outline" onClick={handleTogglePublish}>
-                            {announcement.is_published ? 'Unpublish' : 'Publish'}
-                        </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <PublishButton item={announcement} />
+                        {announcement.is_published && <SendNotificationButton item={announcement} />}
                         <Link href={`/${slug}/admin/announcement/${announcement.id}/edit`}>
                             <Button>
                                 <Pencil className="mr-2 h-4 w-4" /> Edit
@@ -158,7 +150,7 @@ export default function AnnouncementAdminShow({ announcement }: Props) {
                         )}
 
                         <div>
-                            <h2 className="mb-2 text-sm font-semibold tracking-wide uppercase text-slate-500">Content</h2>
+                            <h2 className="mb-2 text-sm font-semibold tracking-wide text-slate-500 uppercase">Content</h2>
                             <p className="text-sm leading-relaxed whitespace-pre-wrap text-slate-700">{announcement.content}</p>
                         </div>
                     </CardContent>
@@ -176,9 +168,7 @@ export default function AnnouncementAdminShow({ announcement }: Props) {
                                 {announcement.audit_log.map((entry) => (
                                     <li key={entry.id} className="border-l-2 border-slate-200 pl-3 text-sm">
                                         <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                            <span className="font-medium text-slate-700">
-                                                {entry.event ?? entry.description}
-                                            </span>
+                                            <span className="font-medium text-slate-700">{entry.event ?? entry.description}</span>
                                             <span className="text-xs text-muted-foreground">{entry.created_at}</span>
                                         </div>
                                         {entry.properties && Object.keys(entry.properties).length > 0 && (

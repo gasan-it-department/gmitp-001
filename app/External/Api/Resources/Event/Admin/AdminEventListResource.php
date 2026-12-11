@@ -12,6 +12,7 @@ class AdminEventListResource extends EventBaseResource
         $banner = $this->getFirstMedia('event_banner');
 
         return array_merge(parent::toArray($request), [
+            'description' => \Illuminate\Support\Str::limit($this->description, 240, ''),
             'banner_url' => $banner
                 ? ($banner->disk === 's3'
                     ? $banner->getTemporaryUrl(now()->addMinutes(15))

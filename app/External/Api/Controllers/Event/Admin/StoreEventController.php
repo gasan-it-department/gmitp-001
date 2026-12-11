@@ -2,6 +2,7 @@
 
 namespace App\External\Api\Controllers\Event\Admin;
 
+use App\Core\Event\Actions\NotifyPublishedEvent;
 use App\Core\Event\Actions\StoreEventAction;
 use App\Core\Event\Dto\StoreEventDto;
 use App\External\Api\Request\Event\StoreEventRequest;
@@ -15,12 +16,12 @@ class StoreEventController extends Controller
     ) {
     }
 
-    public function __invoke(StoreEventRequest $request): RedirectResponse
+    public function __invoke(StoreEventRequest $request, NotifyPublishedEvent $notifications): RedirectResponse
     {
-        $this->storeEvent->execute(
+        $updated = $this->storeEvent->execute(
             StoreEventDto::fromRequest($request, app('municipal_id')),
         );
 
-        return redirect()->route('event.admin.index', ['municipality' => app('current_municipality')->slug])->with('success', 'Event created.');
+        return redirect()->route('event.admin.index', ['municipality' => app('current_municipality')->slug])->with('success', ('Event created.').$notifications->feedback($updated, $request->boolean('notify_mobile'), $request->input('notification_summary')));
     }
 }

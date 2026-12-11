@@ -1,15 +1,16 @@
 import { Pagination } from '@/components/Shared/Pagination';
 import PublicLayout from '@/layouts/Public/PublicLayout';
 import { Link, usePage } from '@inertiajs/react';
-import { ArrowLeft, ArrowRight, Building2, MapPin } from 'lucide-react';
+import { ArrowLeft, ArrowRight, MapPin } from 'lucide-react';
 import '../Admin/directory.css';
 import './directory-cards.css';
+import EstablishmentPlaceholder from './EstablishmentPlaceholder';
 
 type Photo = { id: number; url: string };
 type Listing = {
     id: string;
     name: string;
-    type: string;
+    type: 'hotel' | 'resort';
     description: string;
     barangay_name: string;
     address: string;
@@ -18,6 +19,7 @@ type Listing = {
     cover: Photo | null;
     gallery: Photo[];
     contact_number: string | null;
+    landline: string | null;
     contact_email: string | null;
     website_url: string | null;
     facebook_url: string | null;
@@ -94,23 +96,23 @@ export default function Directory({ listing, listings, filters = {} }: Props) {
                     </div>
                 </header>
                 {listing ? (
-                    <section className={'panel grid items-start gap-6' + (listing.cover ? ' lg:grid-cols-2' : '') + glass}>
-                        {(listing.cover || listing.gallery.length > 0) && (
-                            <div>
-                                {listing.cover && (
-                                    <img src={listing.cover.url} alt={listing.name} className="h-auto! max-h-[28rem] w-full! object-contain!" />
-                                )}
-                                {listing.gallery.length > 0 && (
-                                    <div className="photos">
-                                        {listing.gallery.map((p, i) => (
-                                            <a key={p.id} href={p.url}>
-                                                <img loading="lazy" src={p.url} alt={listing.name + ' photo ' + (i + 1)} />
-                                            </a>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        )}
+                    <section className={'panel grid items-start gap-6 lg:grid-cols-2' + glass}>
+                        <div className="min-w-0">
+                            {listing.cover ? (
+                                <img src={listing.cover.url} alt={listing.name} className="h-auto! max-h-[28rem] w-full! object-contain!" />
+                            ) : (
+                                <EstablishmentPlaceholder type={listing.type} className="aspect-video w-full rounded-lg" />
+                            )}
+                            {listing.gallery.length > 0 && (
+                                <div className="photos">
+                                    {listing.gallery.map((p, i) => (
+                                        <a key={p.id} href={p.url}>
+                                            <img loading="lazy" src={p.url} alt={listing.name + ' photo ' + (i + 1)} />
+                                        </a>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
                         <div className="min-w-0">
                             <p className="whitespace-pre-line">{listing.description}</p>
                             <dl>
@@ -125,6 +127,7 @@ export default function Directory({ listing, listings, filters = {} }: Props) {
                             </dl>
                             <div className="flex flex-wrap gap-4 text-[var(--accent)] underline">
                                 {listing.contact_number && <a href={'tel:' + listing.contact_number}>{listing.contact_number}</a>}
+                                {listing.landline && <a href={'tel:' + listing.landline.replace(/[\s().-]/g, '')}>Landline {listing.landline}</a>}
                                 {listing.contact_email && <a href={'mailto:' + listing.contact_email}>{listing.contact_email}</a>}
                                 {Object.entries({
                                     Website: listing.website_url,
@@ -200,7 +203,7 @@ export default function Directory({ listing, listings, filters = {} }: Props) {
                                                     {listing.cover ? (
                                                         <img loading="lazy" alt="" src={listing.cover.url} />
                                                     ) : (
-                                                        <Building2 size={32} aria-hidden="true" />
+                                                        <EstablishmentPlaceholder type={listing.type} className="size-full" />
                                                     )}
                                                     <small>{listing.type}</small>
                                                 </div>

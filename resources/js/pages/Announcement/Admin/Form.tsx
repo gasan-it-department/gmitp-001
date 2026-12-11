@@ -1,3 +1,4 @@
+import { NotificationFields } from './Notification';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -37,6 +38,8 @@ type FormShape = {
     type: string;
     is_published: boolean;
     images: File[];
+    notify_mobile: boolean;
+    notification_summary: string;
     _method?: 'PUT';
 };
 
@@ -53,6 +56,8 @@ export default function AnnouncementForm({ announcement, types }: Props) {
         type: announcement?.type?.value ?? 'general',
         is_published: announcement?.is_published ?? false,
         images: [],
+        notify_mobile: false,
+        notification_summary: '',
         ...(isEdit ? { _method: 'PUT' as const } : {}),
     };
 
@@ -374,6 +379,7 @@ export default function AnnouncementForm({ announcement, types }: Props) {
                                             className="data-[state=checked]:bg-indigo-600"
                                         />
                                     </div>
+                                    {data.is_published && !announcement?.is_published && <NotificationFields title={data.title} content={data.content} checked={data.notify_mobile} summary={data.notification_summary} onCheck={v=>setData('notify_mobile',v)} onSummary={v=>setData('notification_summary',v)} />}
                                     {!data.is_published && (
                                         <div className="mt-3 flex items-start gap-2 rounded-lg bg-white/60 p-2.5 text-xs text-slate-600">
                                             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />

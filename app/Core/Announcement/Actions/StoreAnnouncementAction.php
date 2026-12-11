@@ -39,7 +39,10 @@ class StoreAnnouncementAction
                     ->toMediaCollection('announcement_images');
             }
 
-            return $announcement->fresh(['media']);
+            $result = $announcement->fresh(['media']);
+            $result->becamePublished = $result->is_published;
+
+            return $result;
         }, attempts: 3);
     }
 }

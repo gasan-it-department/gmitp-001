@@ -26,6 +26,7 @@ class IndexAnnouncementController extends Controller
         );
 
         return Inertia::render('Announcement/Admin/Index', [
+            'notification_options' => \App\Shared\Aga\AgaNotificationOptions::get(),
             'announcements' => AdminAnnouncementListResource::collection($announcements),
             'filters' => $filters->toArray(),
             'type_options' => AnnouncementType::toOptions(),

@@ -1,6 +1,7 @@
 <?php
 
 use App\External\Api\Controllers\Announcement\DeleteAnnouncementController;
+use App\External\Api\Controllers\Announcement\SendAnnouncementNotificationController;
 use App\External\Api\Controllers\Announcement\StoreAnnouncementController;
 use App\External\Api\Controllers\Announcement\TogglePublishAnnouncementController;
 use App\External\Api\Controllers\Announcement\UpdateAnnouncementController;
@@ -56,6 +57,9 @@ Route::prefix('api/announcement')
         Route::patch('/{announcement}/publish', TogglePublishAnnouncementController::class)
             ->whereUlid('announcement')
             ->name('publish');
+        Route::post('/{announcement}/notifications', SendAnnouncementNotificationController::class)
+            ->whereUlid('announcement')
+            ->name('notifications.store');
         Route::delete('/{announcement}', DeleteAnnouncementController::class)
             ->whereUlid('announcement')
             ->name('destroy');

@@ -7,19 +7,23 @@ use Illuminate\Support\Facades\DB;
 
 class TogglePublishEventAction
 {
-    public function execute(string $id, string $municipalId): Event
+    public function execute(string $id, string $municipalId, ?bool $published = null): Event
     {
-        return DB::transaction(function () use ($id, $municipalId) {
+        return DB::transaction(function () use ($id, $municipalId, $published) {
             $event = Event::query()
                 ->where('municipal_id', $municipalId)
                 ->whereKey($id)
+                ->lockForUpdate()
                 ->firstOrFail();
 
             $event->update([
-                'is_published' => ! $event->is_published,
+                'is_published' => $published ?? ! $event->is_published,
             ]);
 
-            return $event->fresh();
+            $result = $event->fresh();
+            $result->becamePublished = $event->wasChanged('is_published') && $result->is_published;
+
+            return $result;
         }, attempts: 3);
     }
 }

@@ -24,6 +24,8 @@ class Event extends Model implements HasMedia
     protected $keyType = 'string';
     public $incrementing = false;
 
+    public bool $becamePublished = false;
+
     protected $fillable = [
         'id',
         'municipal_id',

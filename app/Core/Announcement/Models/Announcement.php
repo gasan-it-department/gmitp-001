@@ -20,6 +20,8 @@ class Announcement extends Model implements HasMedia
 {
     use HasFactory, HasUlids, InteractsWithMedia, LogsActivity, SoftDeletes;
 
+    public bool $becamePublished = false;
+
     protected $table = 'announcements';
     protected $keyType = 'string';
     public $incrementing = false;

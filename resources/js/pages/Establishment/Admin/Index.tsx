@@ -11,12 +11,15 @@ import GalleryUpload, { type GalleryDraft } from './GalleryUpload';
 type Photo = { id: number; url: string };
 const fields = {
     name: 'Name',
+    owner_name: 'Owner name',
+    contact_person: 'Contact person',
     description: 'Description',
     barangay_name: 'Barangay',
     address: 'Address or directions',
     latitude: 'Latitude',
     longitude: 'Longitude',
     contact_number: 'Contact number',
+    landline: 'Landline',
     contact_email: 'Contact email',
     website_url: 'Website',
     facebook_url: 'Facebook page',
@@ -122,11 +125,17 @@ export default function Index() {
         }
     };
     const field = (k: Field) => (
-        <label key={k}>
+        <label key={k} className={k === 'description' ? 'col-span-full' : undefined}>
             {fields[k]}
             {k === 'name' ? ' *' : ''}
             {k === 'description' || k === 'address' ? (
-                <textarea name={k} defaultValue={row?.[k] ?? ''} />
+                <textarea
+                    name={k}
+                    defaultValue={row?.[k] ?? ''}
+                    placeholder={
+                        k === 'description' ? 'Leave blank to generate a public description from the listing name, type, and location.' : undefined
+                    }
+                />
             ) : (
                 <input
                     name={k}
@@ -344,7 +353,7 @@ export default function Index() {
                                 ? 'This removes the listing from the directory.'
                                 : row.is_published
                                   ? 'Staff can continue editing the draft.'
-                                  : 'Publishing requires a description, barangay, address and cover photo.'}
+                                  : 'Publishing requires a barangay and address. The directory can generate a description and show an illustration when photos are unavailable.'}
                         </p>
                         <footer>
                             <button disabled={busy} type="button" onClick={() => open({ kind: 'view', row })}>
@@ -359,7 +368,7 @@ export default function Index() {
                 {(mode?.kind === 'create' || mode?.kind === 'edit') && (
                     <form className="panel" onSubmit={mutate}>
                         <fieldset disabled={busy}>
-                            <legend>Listing details</legend>
+                            <legend>Business information</legend>
                             <div className="grid-fields">
                                 {field('name')}
                                 <label>
@@ -370,6 +379,12 @@ export default function Index() {
                                     </select>
                                 </label>
                                 {field('description')}
+                            </div>
+                            <h2>Staff records</h2>
+                            <p className="text-sm">Both names are optional and visible only to municipal staff.</p>
+                            <div className="grid-fields">
+                                {field('owner_name')}
+                                {field('contact_person')}
                             </div>
                             <h2>Location</h2>
                             <div className="grid-fields">
@@ -388,9 +403,11 @@ export default function Index() {
                                 </div>
                                 {(['address', 'latitude', 'longitude'] as const).map(field)}
                             </div>
-                            <h2>Contact and links</h2>
+                            <h2>Public contact details</h2>
                             <div className="grid-fields">
-                                {(['contact_number', 'contact_email', 'website_url', 'facebook_url', 'booking_url'] as Field[]).map(field)}
+                                {(['contact_number', 'landline', 'contact_email', 'website_url', 'facebook_url', 'booking_url'] as Field[]).map(
+                                    field,
+                                )}
                             </div>
                             <h2>Visitor details</h2>
                             <div className="grid-fields">
@@ -415,7 +432,7 @@ export default function Index() {
                             </div>
                             <h2>Photos</h2>
                             <label className="mt-3">
-                                {row?.cover ? 'Replace cover' : 'Cover photo'} · 5 MB
+                                {row?.cover ? 'Replace cover' : 'Cover photo (optional)'} · 5 MB
                                 <input type="file" name="cover" accept="image/jpeg,image/png,image/webp" />
                             </label>
                             <GalleryUpload photos={row?.gallery ?? []} draft={gallery} onChange={setGallery} />

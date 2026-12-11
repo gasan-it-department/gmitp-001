@@ -24,6 +24,7 @@ class EditAnnouncementController extends Controller
         );
 
         return Inertia::render('Announcement/Admin/Form', [
+            'notification_options' => \App\Shared\Aga\AgaNotificationOptions::get(),
             'announcement' => (new AdminAnnouncementDetailsResource($model))->resolve(),
             'types'        => AnnouncementType::toOptions(),
         ]);

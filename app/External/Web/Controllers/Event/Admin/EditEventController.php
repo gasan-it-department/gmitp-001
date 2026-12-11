@@ -24,6 +24,7 @@ class EditEventController extends Controller
         );
 
         return Inertia::render('Event/Admin/Form', [
+            'notification_options' => \App\Shared\Aga\AgaNotificationOptions::get(),
             'event' => (new AdminEventDetailsResource($model))->resolve(),
             'types' => EventType::toOptions(),
         ]);

@@ -1,3 +1,4 @@
+import { PublishButton } from './Notification';
 import { Pagination } from '@/components/Shared/Pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,7 @@ interface AnnouncementListItem {
     title: string;
     type: EnumOption;
     is_published: boolean;
+    content: string;
     images_count: number;
     created_at: string | null;
     updated_at: string | null;
@@ -60,7 +62,6 @@ export default function AnnouncementAdminIndex({ announcements, filters, type_op
     const path = `/${slug}/admin/announcement`;
 
     const [searchValue, setSearchValue] = useState(filters.search ?? '');
-    const [togglingId, setTogglingId] = useState<string | null>(null);
     const [deletingId, setDeletingId] = useState<string | null>(null);
 
     const list = announcements?.data ?? [];
@@ -107,20 +108,6 @@ export default function AnnouncementAdminIndex({ announcements, filters, type_op
         optionChip('type', filters.type, type_options),
         filters.sort !== 'created_desc' ? optionChip('sort', filters.sort, sort_options) : null,
     ].filter((chip): chip is { key: keyof AdminAnnouncementFilters; label: string } => chip !== null);
-
-    const handleTogglePublish = (id: string) => {
-        setTogglingId(id);
-        router.patch(
-            `/api/announcement/${id}/publish`,
-            {},
-            {
-                headers: { 'X-Municipality-Slug': slug },
-                preserveScroll: true,
-                preserveState: true,
-                onFinish: () => setTogglingId(null),
-            },
-        );
-    };
 
     const handleDelete = (id: string, title: string) => {
         if (!confirm(`Delete "${title}"? This will move it to the trash.`)) return;
@@ -274,14 +261,7 @@ export default function AnnouncementAdminIndex({ announcements, filters, type_op
                                                         <Pencil className="h-4 w-4" />
                                                     </Button>
                                                 </Link>
-                                                <Button
-                                                    size="sm"
-                                                    variant={a.is_published ? 'outline' : 'default'}
-                                                    onClick={() => handleTogglePublish(a.id)}
-                                                    disabled={togglingId === a.id}
-                                                >
-                                                    {a.is_published ? 'Unpublish' : 'Publish'}
-                                                </Button>
+                                                <PublishButton item={a} />
                                                 <Button
                                                     size="sm"
                                                     variant="ghost"
