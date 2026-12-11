@@ -1,5 +1,6 @@
 <?php
 
+use App\External\Api\Controllers\Event\Admin\SendEventNotificationController;
 use App\External\Api\Controllers\Event\Admin\DeleteEventController;
 use App\External\Api\Controllers\Event\Admin\StoreEventController;
 use App\External\Api\Controllers\Event\Admin\TogglePublishEventController;
@@ -56,6 +57,9 @@ Route::prefix('api/event')
         Route::patch('/{event}/publish', TogglePublishEventController::class)
             ->whereUlid('event')
             ->name('publish');
+        Route::post('/{event}/notifications', SendEventNotificationController::class)
+            ->whereUlid('event')
+            ->name('notifications.store');
         Route::delete('/{event}', DeleteEventController::class)
             ->whereUlid('event')
             ->name('destroy');

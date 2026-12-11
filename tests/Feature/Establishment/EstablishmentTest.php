@@ -76,14 +76,47 @@ it('uses active barangays of the listing municipality and allows drafts without 
         ->assertJsonPath('errors.barangay_name.0', 'Select an active barangay in this municipality.');
 });
 
+it('publishes minimal listings with private staff records and dynamic public descriptions', function (string $type, string $inquiries) {
+    $id = $this->postJson($this->endpoint, [
+        'name' => 'Sunrise', 'type' => $type, 'barangay_name' => 'Bahi', 'address' => 'Beach Road',
+        'owner_name' => 'Owner Example', 'contact_person' => 'Manager Example',
+    ])->assertCreated()->assertJsonPath('data.owner_name', 'Owner Example')->json('data.id');
+    $path = $this->endpoint.'/'.$id;
+    $this->patchJson($path.'/publish', ['is_published' => true])->assertOk()->assertJsonPath('data.description', null);
+    $this->getJson($this->endpoint)->assertJsonPath('data.0.contact_person', 'Manager Example');
+    $this->patchJson($path, ['description' => 'Custom text'])->assertOk();
+    $api = '/api/v1/establishments';
+    $this->getJson($api.'/'.$id)->assertJsonPath('data.description', 'Custom text')->assertJsonMissingPath('data.owner_name');
+    $this->patchJson($path, ['description' => null, 'name' => 'Sunset', 'contact_person' => 'New manager'])
+        ->assertOk()->assertJsonPath('data.contact_person', 'New manager');
+    $this->assertDatabaseHas('establishment_listings', ['id' => $id, 'description' => null]);
+    auth()->logout();
+    $expected = "Sunset is a {$type} located in Barangay Bahi, Gasan, Marinduque. For {$inquiries}, please contact the establishment directly.";
+    foreach ([$api => 'data.0', $api.'/'.$id => 'data'] as $url => $key) {
+        $this->getJson($url)->assertOk()->assertJsonPath($key.'.description', $expected)
+            ->assertJsonMissingPath($key.'.owner_name')->assertJsonMissingPath($key.'.contact_person')
+            ->assertJsonPath($key.'.cover', null)->assertJsonCount(0, $key.'.gallery');
+    }
+    $this->withoutVite();
+    $this->get('/gasan/establishments/'.$id)->assertInertia(fn ($page) => $page
+        ->where('listing.description', $expected)->missing('listing.owner_name')->missing('listing.contact_person'));
+})->with([['hotel', 'room availability and current rates'], ['resort', 'amenities, entrance fees, and availability']]);
+
 it('manages the posting lifecycle with scoped media and validates the resulting listing', function () {
     $id = $this->postJson($this->endpoint, ['name' => 'Beach House', 'type' => 'resort'])
         ->assertCreated()->assertJsonPath('data.is_published', false)->json('data.id');
     $path = $this->endpoint.'/'.$id;
     $this->patchJson($path.'/publish', ['is_published' => true])->assertUnprocessable()
-        ->assertJsonValidationErrors(['description', 'address', 'barangay_name', 'cover']);
+        ->assertJsonValidationErrors(['address', 'barangay_name']);
     $this->patchJson($path, ['latitude' => 13])->assertUnprocessable();
     $this->patchJson($path, ['meta' => ['arbitrary' => 'value']])->assertUnprocessable();
+    $this->patchJson($path, ['description' => 'Beach cottages', 'barangay_name' => 'Pinggan',
+        'address' => 'Beach Road', 'contact_number' => '09171234567', 'landline' => '042 123 4567'])->assertOk();
+    $this->patchJson($path.'/publish', ['is_published' => true])->assertOk()
+        ->assertJsonPath('data.cover', null)->assertJsonCount(0, 'data.gallery');
+    $this->getJson('/api/v1/establishments/'.$id)->assertOk()
+        ->assertJsonPath('data.contact_number', '09171234567')->assertJsonPath('data.landline', '042 123 4567')
+        ->assertJsonPath('data.cover', null)->assertJsonCount(0, 'data.gallery');
     $photo = fn ($name) => UploadedFile::fake()->image($name.'.jpg', 1400, 800);
     $first = $this->patchJson($path, ['description' => 'Beach cottages', 'barangay_name' => 'Pinggan',
         'address' => 'Beach Road', 'latitude' => 13.123456, 'longitude' => 121.123456,
@@ -105,7 +138,7 @@ it('manages the posting lifecycle with scoped media and validates the resulting 
     $this->getJson($path)->assertOk()->assertJsonPath('data.gallery.0.url', $galleryPhoto->getUrl());
     $this->patchJson($path.'/publish', ['is_published' => true])->assertOk()->assertJsonPath('data.is_published', true);
     $this->patchJson($path, ['latitude' => null])->assertUnprocessable();
-    $this->patchJson($path, ['description' => null, 'cover' => $photo('bad')])->assertUnprocessable();
+    $this->patchJson($path, ['address' => null, 'cover' => $photo('bad')])->assertUnprocessable();
     $this->patchJson($path, ['gallery' => array_map(fn ($i) => $photo('photo'.$i), range(1, 6))])->assertUnprocessable();
     $this->getJson($path)->assertOk()->assertJsonPath('data.cover.id', $first['cover']['id'])
         ->assertJsonPath('data.description', 'Beach cottages');

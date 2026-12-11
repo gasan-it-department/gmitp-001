@@ -19,6 +19,8 @@ class UpdateAnnouncementRequest extends FormRequest
             'title'        => ['sometimes', 'required', 'string', 'max:255'],
             'content'      => ['sometimes', 'required', 'string', 'max:10000'],
             'type'         => ['sometimes', 'required', 'string', Rule::enum(AnnouncementType::class)],
+            'notify_mobile' => ['sometimes', 'boolean'],
+            'notification_summary' => ['nullable', 'string', 'max:240'],
             'is_published' => ['sometimes', 'boolean'],
             'images'       => ['nullable', 'array', 'max:3'],
             'images.*'     => [

@@ -30,6 +30,8 @@ class UpdateEventRequest extends FormRequest
                 ),
             ],
             'location_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'notify_mobile' => ['sometimes', 'boolean'],
+            'notification_summary' => ['nullable', 'string', 'max:240'],
             'is_published' => ['sometimes', 'boolean'],
             'event_banner' => [
                 'nullable',

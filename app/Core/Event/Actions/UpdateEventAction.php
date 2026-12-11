@@ -16,6 +16,7 @@ class UpdateEventAction
             $event = Event::query()
                 ->where('municipal_id', $dto->municipalId)
                 ->whereKey($id)
+                ->lockForUpdate()
                 ->firstOrFail();
 
             $payload = array_filter([
@@ -63,7 +64,10 @@ class UpdateEventAction
                     ->toMediaCollection('event_banner');
             }
 
-            return $event->fresh(['media']);
+            $result = $event->fresh(['media']);
+            $result->becamePublished = $event->wasChanged('is_published') && $result->is_published;
+
+            return $result;
         }, attempts: 3);
     }
 }

@@ -15,6 +15,7 @@ class UpdateAnnouncementAction
             $announcement = Announcement::query()
                 ->where('municipal_id', $dto->municipalId)
                 ->whereKey($id)
+                ->lockForUpdate()
                 ->firstOrFail();
 
             $payload = array_filter([
@@ -43,7 +44,10 @@ class UpdateAnnouncementAction
                 }
             }
 
-            return $announcement->fresh(['media']);
+            $result = $announcement->fresh(['media']);
+            $result->becamePublished = $announcement->wasChanged('is_published') && $result->is_published;
+
+            return $result;
         }, attempts: 3);
     }
 }

@@ -1,6 +1,6 @@
 # Shared AGA notification integration
 
-This client implements the external-notification request documented in the AGA Mobile integration handoff. It is reusable by Core modules through `AgaNotificationClientInterface`, bound in `SharedServiceProvider`. Facility date-specific updates and operating-status changes use this client through an opt-in queued job. Event and Announcement triggers are not connected. No user-lookup integration is included.
+This client implements the external-notification request documented in the AGA Mobile integration handoff. It is reusable by Core modules through `AgaNotificationClientInterface`, bound in `SharedServiceProvider`. Facility date-specific updates and operating-status changes use this client through an opt-in queued job. Announcement publication supports an opt-in notification to all eligible devices in the configured schema, with an editable summary. Admins can also send from a published announcement's detail page. Manual sends use the existing cache to suppress repeat submissions of the same confirmation for one hour. Both paths use the shared queue without a notification history table. Draft saves, ordinary edits, and unpublishing are silent. Event triggers are not connected. No user-lookup integration is included.
 
 ## Server configuration
 

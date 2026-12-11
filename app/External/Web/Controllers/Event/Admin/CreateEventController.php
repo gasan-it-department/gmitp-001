@@ -12,6 +12,7 @@ class CreateEventController extends Controller
     public function __invoke(): Response
     {
         return Inertia::render('Event/Admin/Form', [
+            'notification_options' => \App\Shared\Aga\AgaNotificationOptions::get(),
             'event' => null,
             'types' => EventType::toOptions(),
         ]);

@@ -24,6 +24,7 @@ class ShowEventController extends Controller
         );
 
         return Inertia::render('Event/Admin/Show', [
+            'notification_options' => \App\Shared\Aga\AgaNotificationOptions::get(),
             'event' => (new AdminEventDetailsResource($model))->resolve(),
         ]);
     }

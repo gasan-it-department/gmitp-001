@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Municipality } from '@/Core/Types/Municipality/MunicipalityTypes';
+import { NotificationFields } from '@/pages/Announcement/Admin/Notification';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft, Calendar, FileText, Globe, ImagePlus, LayoutDashboard, MapPin, X } from 'lucide-react';
 import { FormEvent, useState } from 'react';
@@ -43,6 +44,8 @@ type FormShape = {
     end_datetime: string;
     location_name: string;
     is_published: boolean;
+    notify_mobile: boolean;
+    notification_summary: string;
     event_banner: File | null;
     _method?: 'PUT';
 };
@@ -60,6 +63,8 @@ export default function EventForm({ event, types }: Props) {
         end_datetime: event?.end_datetime_input ?? '',
         location_name: event?.location_name ?? '',
         is_published: event?.is_published ?? false,
+        notify_mobile: false,
+        notification_summary: '',
         event_banner: null,
         ...(isEdit ? { _method: 'PUT' as const } : {}),
     };
@@ -284,6 +289,16 @@ export default function EventForm({ event, types }: Props) {
                                                 onCheckedChange={(checked) => setData('is_published', checked)}
                                             />
                                         </div>
+                                        {data.is_published && !event?.is_published && (
+                                            <NotificationFields
+                                                title={data.title}
+                                                content={data.description}
+                                                checked={data.notify_mobile}
+                                                summary={data.notification_summary}
+                                                onCheck={(v) => setData('notify_mobile', v)}
+                                                onSummary={(v) => setData('notification_summary', v)}
+                                            />
+                                        )}
                                         {data.is_published ? (
                                             <div className="flex items-center gap-2 rounded-md border border-emerald-100 bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-600">
                                                 <span className="relative flex h-2.5 w-2.5">

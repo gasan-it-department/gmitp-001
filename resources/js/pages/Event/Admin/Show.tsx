@@ -15,20 +15,19 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { Municipality } from '@/Core/Types/Municipality/MunicipalityTypes';
 import AppLayout from '@/layouts/App/AppLayout';
+import { PublishButton, SendNotificationButton } from '@/pages/Announcement/Admin/Notification';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
     ArrowLeft,
     CalendarDays,
     CalendarRange,
-    CheckCircle2,
     Clock3,
     ExternalLink,
     FileText,
     ImageIcon,
     MapPin,
     Pencil,
-    Radio,
     Tag,
     Trash2,
 } from 'lucide-react';
@@ -95,22 +94,7 @@ const typeBadgeClasses = (type: string): string => {
 export default function EventAdminShow({ event }: Props) {
     const { currentMunicipality } = usePage<{ currentMunicipality: Municipality }>().props;
     const slug = currentMunicipality.slug;
-    const [isPublishing, setIsPublishing] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
-
-    const handleTogglePublish = () => {
-        router.patch(
-            `/api/event/${event.id}/publish`,
-            {},
-            {
-                headers: { 'X-Municipality-Slug': slug },
-                preserveScroll: true,
-                preserveState: true,
-                onStart: () => setIsPublishing(true),
-                onFinish: () => setIsPublishing(false),
-            },
-        );
-    };
 
     const handleDelete = () => {
         router.delete(`/api/event/${event.id}`, {
@@ -137,10 +121,8 @@ export default function EventAdminShow({ event }: Props) {
                         </Link>
 
                         <div className="flex flex-wrap items-center gap-2">
-                            <Button variant="outline" onClick={handleTogglePublish} disabled={isPublishing} className="bg-white">
-                                {event.is_published ? <Radio className="mr-2 h-4 w-4" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}
-                                {isPublishing ? 'Updating…' : event.is_published ? 'Unpublish' : 'Publish event'}
-                            </Button>
+                            <PublishButton resource="event" item={{ ...event, content: event.description }} />
+                            {event.is_published && <SendNotificationButton resource="event" item={{ ...event, content: event.description }} />}
                             <Link href={`/${slug}/admin/event/${event.id}/edit`}>
                                 <Button className="shadow-sm">
                                     <Pencil className="mr-2 h-4 w-4" />

@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Municipality } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { PaginatedResponse } from '@/Core/Types/Utility/pagination';
 import AppLayout from '@/layouts/App/AppLayout';
+import { PublishButton } from '@/pages/Announcement/Admin/Notification';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { CalendarDays, ChevronDown, Eye, Pencil, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
@@ -17,6 +18,7 @@ type EnumOption = { value: string; label: string };
 interface EventListItem {
     id: string;
     title: string;
+    description: string;
     type: EnumOption;
     is_published: boolean;
     start_datetime: string | null;
@@ -68,7 +70,6 @@ export default function EventAdminIndex({ events, filters, type_options, schedul
     const path = `/${slug}/admin/event`;
     const [searchValue, setSearchValue] = useState(filters.search ?? '');
     const [moreFiltersOpen, setMoreFiltersOpen] = useState(Boolean(filters.date_from || filters.date_to));
-    const [togglingId, setTogglingId] = useState<string | null>(null);
     const [deletingId, setDeletingId] = useState<string | null>(null);
 
     const list = events?.data ?? [];
@@ -126,20 +127,6 @@ export default function EventAdminIndex({ events, filters, type_options, schedul
             date_from: dateFrom,
             date_to: dateFrom && filters.date_to && dateFrom > filters.date_to ? null : filters.date_to,
         });
-    };
-
-    const handleTogglePublish = (id: string) => {
-        setTogglingId(id);
-        router.patch(
-            `/api/event/${id}/publish`,
-            {},
-            {
-                headers: { 'X-Municipality-Slug': slug },
-                preserveScroll: true,
-                preserveState: true,
-                onFinish: () => setTogglingId(null),
-            },
-        );
     };
 
     const handleDelete = (id: string, title: string) => {
@@ -360,14 +347,7 @@ export default function EventAdminIndex({ events, filters, type_options, schedul
                                                         <Pencil className="h-4 w-4" />
                                                     </Button>
                                                 </Link>
-                                                <Button
-                                                    size="sm"
-                                                    variant={event.is_published ? 'outline' : 'default'}
-                                                    onClick={() => handleTogglePublish(event.id)}
-                                                    disabled={togglingId === event.id}
-                                                >
-                                                    {event.is_published ? 'Unpublish' : 'Publish'}
-                                                </Button>
+                                                <PublishButton resource="event" item={{ ...event, content: event.description }} />
                                                 <Button
                                                     size="sm"
                                                     variant="ghost"

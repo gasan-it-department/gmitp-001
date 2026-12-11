@@ -26,6 +26,7 @@ class IndexEventController extends Controller
         );
 
         return Inertia::render('Event/Admin/Index', [
+            'notification_options' => \App\Shared\Aga\AgaNotificationOptions::get(),
             'events' => AdminEventListResource::collection($events),
             'filters' => $filters->toArray(),
             'type_options' => EventType::toOptions(),

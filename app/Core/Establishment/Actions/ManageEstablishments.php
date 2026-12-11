@@ -61,7 +61,7 @@ class ManageEstablishments
                 if ($gallery->count() - $removed->count() + count($dto->gallery) > 6) {
                     throw ValidationException::withMessages(['gallery' => 'A listing can have up to six gallery photos.']);
                 }
-                $this->validateListing($listing, $dto->cover !== null);
+                $this->validateListing($listing);
 
                 $listing->save();
                 if ($dto->cover) {
@@ -103,17 +103,14 @@ class ManageEstablishments
         }
     }
 
-    private function validateListing(Establishment $listing, bool $newCover = false): void
+    private function validateListing(Establishment $listing): void
     {
         $errors = [];
         if ($listing->is_published) {
-            foreach (['description', 'barangay_name', 'address'] as $field) {
+            foreach (['barangay_name', 'address'] as $field) {
                 if (blank($listing->$field)) {
                     $errors[$field] = 'This field is required for a published listing.';
                 }
-            }
-            if (! $newCover && ! $listing->hasMedia('cover')) {
-                $errors['cover'] = 'A cover photo is required to publish.';
             }
         }
         if (($listing->is_published || $listing->isDirty('barangay_name'))

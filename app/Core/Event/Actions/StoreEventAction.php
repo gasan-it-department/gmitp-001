@@ -37,7 +37,10 @@ class StoreEventAction
                     ->toMediaCollection('event_banner');
             }
 
-            return $event->fresh(['media']);
+            $result = $event->fresh(['media']);
+            $result->becamePublished = $result->is_published;
+
+            return $result;
         }, attempts: 3);
     }
 }

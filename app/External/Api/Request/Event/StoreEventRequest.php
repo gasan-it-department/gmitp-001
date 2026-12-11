@@ -22,6 +22,8 @@ class StoreEventRequest extends FormRequest
             'start_datetime' => ['required', 'date'],
             'end_datetime' => ['nullable', 'date', 'after:start_datetime'],
             'location_name' => ['nullable', 'string', 'max:255'],
+            'notify_mobile' => ['sometimes', 'boolean'],
+            'notification_summary' => ['nullable', 'string', 'max:240'],
             'is_published' => ['sometimes', 'boolean'],
             'event_banner' => [
                 'nullable',

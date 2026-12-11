@@ -17,10 +17,12 @@ class Establishment extends Model implements HasMedia
 
     protected $table = 'establishment_listings';
 
-    protected $fillable = ['type', 'name', 'description', 'barangay_name', 'address', 'latitude', 'longitude',
-        'contact_number', 'contact_email', 'website_url', 'facebook_url', 'booking_url', 'meta'];
+    protected $fillable = ['type', 'name', 'owner_name', 'contact_person', 'description', 'barangay_name', 'address', 'latitude', 'longitude',
+        'contact_number', 'landline', 'contact_email', 'website_url', 'facebook_url', 'booking_url', 'meta'];
 
     protected $attributes = ['is_published' => false];
+
+    protected $hidden = ['owner_name', 'contact_person'];
 
     protected $casts = ['type' => EstablishmentType::class, 'is_published' => 'boolean',
         'latitude' => 'decimal:6', 'longitude' => 'decimal:6', 'meta' => 'array'];

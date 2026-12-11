@@ -1,5 +1,6 @@
+import EstablishmentPlaceholder from '@/pages/Establishment/Public/EstablishmentPlaceholder';
 import { Link } from '@inertiajs/react';
-import { ArrowRight, Building2, MapPin } from 'lucide-react';
+import { ArrowRight, MapPin } from 'lucide-react';
 
 export type FeaturedEstablishment = {
     id: string;
@@ -58,10 +59,7 @@ export default function FeaturedEstablishments({ municipality, listings }: { mun
                                         className="absolute inset-0 -z-20 size-full object-cover motion-safe:transition-transform motion-safe:group-hover:scale-105"
                                     />
                                 ) : (
-                                    <Building2
-                                        className="absolute top-1/2 left-1/2 -z-20 size-10 -translate-1/2 text-orange-100/60"
-                                        aria-hidden="true"
-                                    />
+                                    <EstablishmentPlaceholder type={listing.type} className="absolute inset-0 -z-20 size-full pb-8" />
                                 )}
                                 <div
                                     aria-hidden="true"
