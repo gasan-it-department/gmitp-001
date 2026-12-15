@@ -19,6 +19,7 @@ class UpdateEventRequest extends FormRequest
             'title' => ['sometimes', 'required', 'string', 'max:255'],
             'description' => ['sometimes', 'required', 'string', 'max:10000'],
             'type' => ['sometimes', 'required', 'string', Rule::enum(EventType::class)],
+            ...\App\Core\Event\Models\EventSchedule::rules(),
             'start_datetime' => ['sometimes', 'required', 'date'],
             'end_datetime' => [
                 'sometimes',

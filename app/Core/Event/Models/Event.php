@@ -21,7 +21,9 @@ class Event extends Model implements HasMedia
     use HasFactory, HasUlids, InteractsWithMedia, LogsActivity, SoftDeletes;
 
     protected $table = 'events';
+
     protected $keyType = 'string';
+
     public $incrementing = false;
 
     public bool $becamePublished = false;
@@ -44,6 +46,11 @@ class Event extends Model implements HasMedia
         'start_datetime' => 'datetime',
         'end_datetime' => 'datetime',
     ];
+
+    public function schedules(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(EventSchedule::class)->orderBy('starts_at');
+    }
 
     public function municipality(): BelongsTo
     {

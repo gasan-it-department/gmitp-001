@@ -14,7 +14,7 @@ class GetEventDetailsAction
      */
     public function execute(string $municipalId, string $id, bool $includeAudit = false): Event
     {
-        $relations = ['media'];
+        $relations = ['media', 'schedules'];
 
         if ($includeAudit) {
             $relations[] = 'activities';

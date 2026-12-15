@@ -10,10 +10,10 @@ class GetClientEventsAction
     public function execute(string $municipalId, int $perPage = 20): LengthAwarePaginator
     {
         return Event::query()
-            ->with(['media'])
+            ->with(['media', 'schedules'])
             ->where('municipal_id', $municipalId)
             ->where('is_published', true)
-            ->orderByDesc('start_datetime')
+            ->withMax('schedules', 'starts_at')->orderByDesc('schedules_max_starts_at')
             ->orderByDesc('id')
             ->paginate($perPage);
     }

@@ -20,6 +20,7 @@ readonly class UpdateEventDto
         public ?bool $isPublished,
         public bool $endDatetimeProvided,
         public bool $locationNameProvided,
+        public ?array $schedules = null,
         public ?UploadedFile $eventBanner = null,
     ) {}
 
@@ -48,6 +49,7 @@ readonly class UpdateEventDto
                 : null,
             endDatetimeProvided: $request->exists('end_datetime'),
             locationNameProvided: $request->exists('location_name'),
+            schedules: $request->has('schedules') ? \App\Core\Event\Models\EventSchedule::normalize($request->input('schedules')) : null,
             eventBanner: $request->file('event_banner'),
         );
     }

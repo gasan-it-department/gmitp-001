@@ -35,20 +35,28 @@ class UpdateEventAction
                 $payload['location_name'] = $dto->locationName;
             }
 
-            // Guard against partial updates that would invert the time window.
-            // The FormRequest's before/after rules only fire when both fields
-            // are present in the payload; a lone end_datetime update could
-            // otherwise slip past validation.
-            $effectiveStart = $dto->startDatetime ?? $event->start_datetime;
-            $effectiveEnd = $dto->endDatetimeProvided
-                ? $dto->endDatetime
-                : $event->end_datetime;
-
-            if ($effectiveStart && $effectiveEnd && $effectiveStart->greaterThanOrEqualTo($effectiveEnd)) {
-                throw ValidationException::withMessages([
-                    'start_datetime' => 'The start date must be before the end date.',
-                    'end_datetime' => 'The end date must be after the start date.',
-                ]);
+            $rows = $dto->schedules;
+            if ($rows === null && ($dto->startDatetime || $dto->endDatetimeProvided)) {
+                if ($event->schedules->count() > 1 || $event->schedules->first()?->is_all_day) {
+                    throw ValidationException::withMessages(['schedules' => 'Edit the full schedule for this event.']);
+                }
+                $start = $dto->startDatetime ?? $event->start_datetime;
+                $end = $dto->endDatetimeProvided ? $dto->endDatetime : $event->end_datetime;
+                if (! $start || ($end && $start->gte($end))) {
+                    throw ValidationException::withMessages(['end_datetime' => 'End must follow start.']);
+                }
+                $rows = [['starts_at' => $start->toDateTimeString(), 'ends_at' => $end?->toDateTimeString(), 'is_all_day' => false]];
+            }
+            if ($rows !== null) {
+                $payload['start_datetime'] = $rows[0]['starts_at'];
+                $payload['end_datetime'] = $rows[0]['ends_at'];
+                $before = $event->schedules->map(fn ($s) => ['starts_at' => $s->starts_at->toDateTimeString(), 'ends_at' => $s->ends_at?->toDateTimeString(), 'is_all_day' => $s->is_all_day])->all();
+                if ($before !== $rows) {
+                    $event->schedules()->delete();
+                    $event->schedules()->createMany($rows);
+                    $event->touch();
+                    activity('event')->performedOn($event)->withProperties(['old' => ['schedules' => $before], 'attributes' => ['schedules' => $rows]])->log('Schedule updated');
+                }
             }
 
             if (! empty($payload)) {

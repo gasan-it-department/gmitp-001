@@ -1,15 +1,18 @@
 import { FormInput } from '@/components/FormInputField';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { Municipality } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { NotificationFields } from '@/pages/Announcement/Admin/Notification';
 import { Head, Link, useForm, usePage } from '@inertiajs/react';
-import { ArrowLeft, Calendar, FileText, Globe, ImagePlus, LayoutDashboard, MapPin, X } from 'lucide-react';
-import { FormEvent, useState } from 'react';
+import { ArrowLeft, Calendar, Eye, FileText, Globe, ImagePlus, MapPin, X } from 'lucide-react';
+import { FormEvent, useEffect, useState } from 'react';
+import { EventCard } from '../Client/EventCard';
+import type { Session } from '../Schedules';
+import ScheduleEditor, { blankSession, ready, scheduleErrors } from './ScheduleEditor';
 
 type EnumOption = { value: string; label: string };
 
@@ -25,8 +28,7 @@ interface EventDetail {
     description: string;
     type: EnumOption;
     is_published: boolean;
-    start_datetime_input: string | null;
-    end_datetime_input: string | null;
+    schedules: Session[];
     location_name: string | null;
     banner: ExistingBanner | null;
 }
@@ -40,8 +42,7 @@ type FormShape = {
     title: string;
     description: string;
     type: string;
-    start_datetime: string;
-    end_datetime: string;
+    schedules: Session[];
     location_name: string;
     is_published: boolean;
     notify_mobile: boolean;
@@ -59,8 +60,7 @@ export default function EventForm({ event, types }: Props) {
         title: event?.title ?? '',
         description: event?.description ?? '',
         type: event?.type?.value ?? 'community',
-        start_datetime: event?.start_datetime_input ?? '',
-        end_datetime: event?.end_datetime_input ?? '',
+        schedules: event?.schedules?.length ? event.schedules : [blankSession],
         location_name: event?.location_name ?? '',
         is_published: event?.is_published ?? false,
         notify_mobile: false,
@@ -69,37 +69,84 @@ export default function EventForm({ event, types }: Props) {
         ...(isEdit ? { _method: 'PUT' as const } : {}),
     };
 
-    const { data, setData, post, processing, errors, clearErrors, progress, isDirty, reset } = useForm<FormShape>(initialForm);
+    const { data, setData, post, processing, errors, clearErrors, progress, isDirty, transform, setError } = useForm<FormShape>(initialForm);
 
+    const [confirm, setConfirm] = useState(false);
+    const { notification_options } = usePage<{ notification_options: { schema: string; available: boolean } }>().props;
+    const [pending, setPending] = useState(false);
     const [bannerPreview, setBannerPreview] = useState<string | null>(null);
 
-    const handleBannerChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0] ?? null;
+    useEffect(
+        () => () => {
+            if (bannerPreview) URL.revokeObjectURL(bannerPreview);
+        },
+        [bannerPreview],
+    );
+    useEffect(() => {
+        if (!isDirty) return;
+        const warn = (e: BeforeUnloadEvent) => {
+            e.preventDefault();
+            e.returnValue = true;
+        };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [isDirty]);
+    const handleBannerChange = (file?: File) => {
         if (!file) return;
 
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
+            setError('event_banner', 'Choose a JPEG, PNG or WebP image up to 10 MB.');
+            return;
+        }
         setData('event_banner', file);
         setBannerPreview(URL.createObjectURL(file));
         clearErrors('event_banner');
-
-        e.target.value = '';
     };
 
     const removeBanner = () => {
+        clearErrors('event_banner');
         setData('event_banner', null);
         setBannerPreview(null);
     };
 
-    const submit = (e: FormEvent) => {
+    const sessions = data.schedules
+        .filter(ready)
+        .sort((a, b) => (a.start_date + (a.start_time ?? '')).localeCompare(b.start_date + (b.start_time ?? '')));
+    const notify = data.notify_mobile && notification_options.available && !event?.is_published;
+    const blocked = processing || pending || Object.keys(scheduleErrors(data.schedules)).length > 0;
+    const submit = (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-
+        if (blocked) return;
+        const button = (e.nativeEvent as SubmitEvent).submitter;
+        const publish = button ? button.getAttribute('value') === 'publish' : !!event?.is_published;
+        if (publish && notify) {
+            if (!data.notification_summary.trim()) return;
+            setConfirm(true);
+            return;
+        }
+        if (!publish && event?.is_published && !window.confirm('Move this event to drafts and hide it from the public?')) return;
+        save(publish);
+    };
+    function save(publish: boolean) {
+        if (blocked) return;
+        transform((values) => ({
+            ...values,
+            is_published: publish,
+            notify_mobile: publish && notify,
+            notification_summary: publish && notify ? values.notification_summary : '',
+        }));
         const url = isEdit ? `/api/event/${event!.id}` : '/api/event';
 
         post(url, {
             headers: { 'X-Municipality-Slug': slug },
             forceFormData: true,
             preserveScroll: true,
+            onError: () => {
+                setConfirm(false);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            },
         });
-    };
+    }
 
     const existingBanner = isEdit ? event!.banner : null;
     const willReplaceExisting = isEdit && data.event_banner !== null;
@@ -108,52 +155,32 @@ export default function EventForm({ event, types }: Props) {
         <>
             <Head title={isEdit ? `Edit ${event!.title}` : 'New Event'} />
 
-            <div className="mx-auto max-w-6xl p-6 lg:p-8">
-                <form onSubmit={submit} className="space-y-8">
-                    {/* Page Header */}
-                    <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                        <div className="space-y-1.5">
-                            <Link
-                                href={`/${slug}/admin/event`}
-                                className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                                <ArrowLeft className="h-4 w-4" />
-                                Back to Events
-                            </Link>
-                            <h1 className="flex items-center gap-3 text-3xl font-bold tracking-tight text-slate-900">
-                                {isEdit ? 'Edit Event' : 'Create New Event'}
-                                {isDirty && (
-                                    <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-700">Unsaved Changes</span>
-                                )}
-                            </h1>
-                            <p className="text-muted-foreground">
-                                {isEdit
-                                    ? 'Update the details, schedule, and media for your event.'
-                                    : 'Fill in the details to publish a new event for the community.'}
+            <div className="mx-auto max-w-7xl px-3 py-5 font-sans sm:px-6 lg:p-8 [&_[data-slot=card-title]]:font-heading [&_h1]:font-heading">
+                <form onSubmit={submit} className="min-w-0 space-y-5">
+                    <header className="space-y-2">
+                        <Link
+                            href={`/${slug}/admin/event`}
+                            onClick={(e) => {
+                                if (isDirty && !window.confirm('Discard your unsaved changes?')) e.preventDefault();
+                            }}
+                            className="inline-flex items-center gap-2 text-sm text-muted-foreground"
+                        >
+                            <ArrowLeft className="size-4" />
+                            Back to events
+                        </Link>
+                        <div className="flex flex-wrap items-center gap-3">
+                            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{isEdit ? 'Edit event' : 'Create event'}</h1>
+                            {isDirty && <span className="text-xs text-amber-700">Unsaved changes</span>}
+                        </div>
+                        {Object.keys(errors).length > 0 && (
+                            <p role="alert" className="text-sm text-destructive">
+                                {Object.values(errors)[0]}
                             </p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-3">
-                            <Link href={`/${slug}/admin/event`}>
-                                {isDirty && (
-                                    <Button onClick={() => reset()} type="button" variant="outline" className="w-full sm:w-auto">
-                                        Discard Changes
-                                    </Button>
-                                )}
-                            </Link>
-                            <Button
-                                type="submit"
-                                disabled={processing || (!isDirty && isEdit)} // <--- Moved here!
-                                className="w-full sm:w-auto"
-                            >
-                                {processing ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Event'}
-                            </Button>
-                        </div>
-                    </div>
-
-                    {/* Form Layout Grid */}
-                    <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+                        )}
+                    </header>{' '}
+                    <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
                         {/* Main Content Column (Left side) */}
-                        <div className="space-y-8 lg:col-span-2">
+                        <div className="min-w-0 space-y-5 lg:col-span-2">
                             {/* General Information */}
                             <Card className="shadow-sm">
                                 <CardHeader>
@@ -161,9 +188,32 @@ export default function EventForm({ event, types }: Props) {
                                         <FileText className="h-5 w-5 text-muted-foreground" />
                                         General Information
                                     </CardTitle>
-                                    <CardDescription>Provide the basic details that describe this event.</CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-6">
+                                    <div className="space-y-2">
+                                        <Label htmlFor="type" className="font-medium">
+                                            Event Type <span className="text-destructive">*</span>
+                                        </Label>
+                                        <Select
+                                            value={data.type}
+                                            onValueChange={(value) => {
+                                                setData('type', value);
+                                                clearErrors('type');
+                                            }}
+                                        >
+                                            <SelectTrigger id="type" className="w-full bg-white">
+                                                <SelectValue placeholder="Select type" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {types.map((opt) => (
+                                                    <SelectItem key={opt.value} value={opt.value}>
+                                                        {opt.label}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                        {errors.type && <p className="mt-1 text-sm text-destructive">{errors.type}</p>}
+                                    </div>
                                     <FormInput
                                         label="Event Title"
                                         id="title"
@@ -188,7 +238,8 @@ export default function EventForm({ event, types }: Props) {
                                                 setData('description', e.target.value);
                                                 clearErrors('description');
                                             }}
-                                            rows={8}
+                                            required
+                                            rows={5}
                                             className="resize-y"
                                             placeholder="Tell citizens what to expect at this event…"
                                         />
@@ -207,37 +258,18 @@ export default function EventForm({ event, types }: Props) {
                                     <CardDescription>Add an end time and physical venue only when they apply to the event.</CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-6">
-                                    <div className="grid gap-6 sm:grid-cols-2">
-                                        <FormInput
-                                            label="Start Date & Time"
-                                            id="start_datetime"
-                                            type="datetime-local"
-                                            value={data.start_datetime}
-                                            onChange={(e) => {
-                                                setData('start_datetime', e.target.value);
-                                                clearErrors('start_datetime');
-                                            }}
-                                            required
-                                            error={errors.start_datetime}
-                                        />
-                                        <div className="space-y-1.5">
-                                            <FormInput
-                                                label="End Date & Time (Optional)"
-                                                id="end_datetime"
-                                                type="datetime-local"
-                                                value={data.end_datetime}
-                                                min={data.start_datetime || undefined}
-                                                onChange={(e) => {
-                                                    setData('end_datetime', e.target.value);
-                                                    clearErrors('end_datetime');
-                                                }}
-                                                error={errors.end_datetime}
-                                            />
-                                            <p className="text-xs leading-5 text-muted-foreground">
-                                                Leave blank when no ending time has been announced.
-                                            </p>
-                                        </div>
-                                    </div>
+                                    <ScheduleEditor
+                                        rows={data.schedules}
+                                        errors={errors}
+                                        onPending={setPending}
+                                        onChange={(rows) => {
+                                            setData('schedules', rows);
+                                            clearErrors(
+                                                'schedules',
+                                                ...(Object.keys(errors).filter((key) => key.startsWith('schedules.')) as (keyof FormShape)[]),
+                                            );
+                                        }}
+                                    />
 
                                     <div className="space-y-1.5">
                                         <div className="relative">
@@ -263,96 +295,32 @@ export default function EventForm({ event, types }: Props) {
                         </div>
 
                         {/* Sidebar Column (Right side) */}
-                        <div className="space-y-8">
-                            {/* Publishing Status */}
-                            <Card className="shadow-sm">
+                        <div className="min-w-0 space-y-5">
+                            <Card>
                                 <CardHeader>
-                                    <CardTitle className="flex items-center gap-2 text-xl">
-                                        <Globe className="h-5 w-5 text-muted-foreground" />
+                                    <CardTitle className="flex items-center gap-2">
+                                        <Globe className="size-5" />
                                         Publishing
                                     </CardTitle>
                                 </CardHeader>
-                                <CardContent>
-                                    <div className="flex flex-col gap-4 rounded-lg border bg-slate-50/50 p-4 shadow-sm transition-colors">
-                                        <div className="flex items-center justify-between">
-                                            <div className="space-y-0.5">
-                                                <Label htmlFor="is_published" className="text-base font-medium">
-                                                    {data.is_published ? 'Published' : 'Draft'}
-                                                </Label>
-                                                <p className="text-sm text-muted-foreground">
-                                                    {data.is_published ? 'Visible to public' : 'Hidden from public'}
-                                                </p>
-                                            </div>
-                                            <Switch
-                                                id="is_published"
-                                                checked={data.is_published}
-                                                onCheckedChange={(checked) => setData('is_published', checked)}
-                                            />
-                                        </div>
-                                        {data.is_published && !event?.is_published && (
-                                            <NotificationFields
-                                                title={data.title}
-                                                content={data.description}
-                                                checked={data.notify_mobile}
-                                                summary={data.notification_summary}
-                                                onCheck={(v) => setData('notify_mobile', v)}
-                                                onSummary={(v) => setData('notification_summary', v)}
-                                            />
-                                        )}
-                                        {data.is_published ? (
-                                            <div className="flex items-center gap-2 rounded-md border border-emerald-100 bg-emerald-50 px-3 py-2.5 text-sm font-medium text-emerald-600">
-                                                <span className="relative flex h-2.5 w-2.5">
-                                                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                                                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
-                                                </span>
-                                                Event will be live immediately
-                                            </div>
-                                        ) : (
-                                            <div className="flex items-center gap-2 rounded-md border border-amber-100 bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-600">
-                                                <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500"></span>
-                                                Event is saved as a draft
-                                            </div>
-                                        )}
-                                    </div>
+                                <CardContent className="space-y-3">
+                                    <p className="text-sm text-muted-foreground">
+                                        {event?.is_published
+                                            ? 'This event is public. Saving as a draft will hide it.'
+                                            : 'Save privately as a draft or publish immediately.'}
+                                    </p>
+                                    {!event?.is_published && (
+                                        <NotificationFields
+                                            title={data.title}
+                                            content={data.description}
+                                            checked={notify}
+                                            summary={data.notification_summary}
+                                            onCheck={(value) => setData('notify_mobile', value)}
+                                            onSummary={(value) => setData('notification_summary', value)}
+                                        />
+                                    )}
                                 </CardContent>
                             </Card>
-
-                            {/* Classification */}
-                            <Card className="shadow-sm">
-                                <CardHeader>
-                                    <CardTitle className="flex items-center gap-2 text-xl">
-                                        <LayoutDashboard className="h-5 w-5 text-muted-foreground" />
-                                        Classification
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent>
-                                    <div className="space-y-2">
-                                        <Label htmlFor="type" className="font-medium">
-                                            Event Type <span className="text-destructive">*</span>
-                                        </Label>
-                                        <Select
-                                            value={data.type}
-                                            onValueChange={(value) => {
-                                                setData('type', value);
-                                                clearErrors('type');
-                                            }}
-                                        >
-                                            <SelectTrigger id="type" className="w-full bg-white">
-                                                <SelectValue placeholder="Select type" />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {types.map((opt) => (
-                                                    <SelectItem key={opt.value} value={opt.value}>
-                                                        {opt.label}
-                                                    </SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        {errors.type && <p className="mt-1 text-sm text-destructive">{errors.type}</p>}
-                                    </div>
-                                </CardContent>
-                            </Card>
-
                             {/* Media Upload */}
                             <Card className="shadow-sm">
                                 <CardHeader>
@@ -360,15 +328,26 @@ export default function EventForm({ event, types }: Props) {
                                         <ImagePlus className="h-5 w-5 text-muted-foreground" />
                                         Event Banner
                                     </CardTitle>
-                                    <CardDescription>Add a high-quality image to represent your event visually.</CardDescription>
+                                    <CardDescription>Drop an image here or choose a file.</CardDescription>
                                 </CardHeader>
                                 <CardContent>
-                                    <div className="flex flex-col items-center justify-center gap-4 rounded-lg border-2 border-dashed p-6 text-center transition-colors hover:bg-slate-50/50">
+                                    <div
+                                        onDragOver={(e) => e.preventDefault()}
+                                        onDrop={(e) => {
+                                            e.preventDefault();
+                                            handleBannerChange(e.dataTransfer.files[0]);
+                                        }}
+                                        className="flex flex-col items-center justify-center gap-4 rounded-lg border-2 border-dashed p-6 text-center transition-colors hover:bg-slate-50/50"
+                                    >
                                         {/* Existing Banner Preview */}
                                         {isEdit && existingBanner && !willReplaceExisting && (
                                             <div className="w-full space-y-2">
                                                 <div className="relative aspect-video w-full overflow-hidden rounded-md border shadow-sm">
-                                                    <img src={existingBanner.url} alt={existingBanner.name} className="h-full w-full object-cover" />
+                                                    <img
+                                                        src={existingBanner.url}
+                                                        alt={existingBanner.name}
+                                                        className="h-full w-full object-contain"
+                                                    />
                                                 </div>
                                                 <p className="text-left text-xs font-medium text-muted-foreground">Current Banner Image</p>
                                             </div>
@@ -378,7 +357,7 @@ export default function EventForm({ event, types }: Props) {
                                         {bannerPreview && (
                                             <div className="w-full space-y-2">
                                                 <div className="relative aspect-video w-full overflow-hidden rounded-md border shadow-sm ring-2 ring-primary/20">
-                                                    <img src={bannerPreview} alt="banner preview" className="h-full w-full object-cover" />
+                                                    <img src={bannerPreview} alt="banner preview" className="h-full w-full object-contain" />
                                                     <button
                                                         type="button"
                                                         onClick={removeBanner}
@@ -417,7 +396,10 @@ export default function EventForm({ event, types }: Props) {
                                             type="file"
                                             accept="image/jpeg,image/png,image/webp"
                                             className="hidden"
-                                            onChange={handleBannerChange}
+                                            onChange={(e) => {
+                                                handleBannerChange(e.target.files?.[0]);
+                                                e.target.value = '';
+                                            }}
                                         />
 
                                         <div className="mt-1 space-y-1 text-xs text-muted-foreground">
@@ -439,9 +421,71 @@ export default function EventForm({ event, types }: Props) {
                                     </div>
                                 </CardContent>
                             </Card>
+                            <section className="space-y-3">
+                                <h2 className="flex items-center gap-2 font-heading font-semibold">
+                                    <Eye className="size-5" />
+                                    Public preview
+                                </h2>
+                                <EventCard
+                                    home
+                                    item={{
+                                        id: event?.id ?? '',
+                                        title: data.title || 'Event title',
+                                        description: data.description,
+                                        type: types.find((t) => t.value === data.type) ?? { label: data.type, value: data.type },
+                                        location_name: data.location_name,
+                                        banner_url: bannerPreview ?? existingBanner?.url ?? null,
+                                        schedules: sessions,
+                                        schedule_index: 0,
+                                        schedule_status: 'upcoming',
+                                    }}
+                                />
+                            </section>
                         </div>
                     </div>
+                    <footer className="sticky bottom-0 z-20 flex flex-wrap items-center justify-end gap-2 border-t bg-background/95 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] backdrop-blur">
+                        {pending && <span className="mr-auto text-xs">Generate daily sessions before saving.</span>}
+                        <Button
+                            type="submit"
+                            value="draft"
+                            formNoValidate
+                            variant="outline"
+                            disabled={blocked}
+                            className="min-h-11 flex-1 px-2 sm:flex-none sm:px-4"
+                        >
+                            Save as draft
+                        </Button>
+                        <Button
+                            type="submit"
+                            value="publish"
+                            disabled={blocked || (notify && !data.notification_summary.trim())}
+                            className="min-h-11 flex-1 sm:flex-none"
+                        >
+                            {processing ? 'Saving…' : event?.is_published ? 'Save changes' : notify ? 'Publish & notify' : 'Publish event'}
+                        </Button>
+                    </footer>
                 </form>
+                <Dialog open={confirm} onOpenChange={setConfirm}>
+                    <DialogContent className="[overflow-wrap:anywhere]">
+                        <DialogTitle>Publish and notify?</DialogTitle>
+                        <DialogDescription>
+                            This will publish the event and notify{' '}
+                            {notification_options.schema === 'test' ? 'all AGA test devices' : 'all AGA Mobile users across municipalities'}.
+                        </DialogDescription>
+                        <div className="rounded-lg bg-muted p-4">
+                            <strong>
+                                {currentMunicipality.name} – {data.title}
+                            </strong>
+                            <p>{data.notification_summary}</p>
+                        </div>
+                        <Button disabled={processing} onClick={() => save(true)}>
+                            Publish & notify
+                        </Button>
+                        <Button variant="outline" onClick={() => setConfirm(false)}>
+                            Cancel
+                        </Button>
+                    </DialogContent>
+                </Dialog>
             </div>
         </>
     );

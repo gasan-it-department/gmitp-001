@@ -16,6 +16,7 @@ import { Separator } from '@/components/ui/separator';
 import { Municipality } from '@/Core/Types/Municipality/MunicipalityTypes';
 import AppLayout from '@/layouts/App/AppLayout';
 import { PublishButton, SendNotificationButton } from '@/pages/Announcement/Admin/Notification';
+import { ScheduleList, type Agenda } from '@/pages/Event/Schedules';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
@@ -58,6 +59,9 @@ interface EventDetail {
     description: string;
     type: EnumOption;
     is_published: boolean;
+    schedules: Agenda['schedules'];
+    schedule_index: number;
+    schedule_status: Agenda['schedule_status'];
     start_datetime: string | null;
     end_datetime: string | null;
     start_datetime_iso?: string | null;
@@ -168,7 +172,7 @@ export default function EventAdminShow({ event }: Props) {
                             <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-slate-200">
                                 <span className="inline-flex items-center gap-2">
                                     <CalendarRange className="h-4 w-4 text-slate-300" />
-                                    {event.start_datetime ?? 'Schedule not set'}
+                                    <ScheduleList item={event} compact />
                                 </span>
                                 {event.location_name && (
                                     <span className="inline-flex items-center gap-2">
@@ -263,8 +267,7 @@ export default function EventAdminShow({ event }: Props) {
                                     <CardTitle className="text-base text-slate-900">Event details</CardTitle>
                                 </CardHeader>
                                 <CardContent className="space-y-5">
-                                    <DetailRow icon={CalendarDays} label="Starts" value={event.start_datetime ?? 'Not set'} />
-                                    <DetailRow icon={Clock3} label="Ends" value={event.end_datetime ?? 'No end time specified'} />
+                                    <ScheduleList item={event} />
                                     <Separator />
                                     <DetailRow icon={MapPin} label="Location" value={event.location_name ?? 'No physical venue specified'} />
                                     <DetailRow

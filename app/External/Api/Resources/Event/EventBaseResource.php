@@ -2,6 +2,7 @@
 
 namespace App\External\Api\Resources\Event;
 
+use App\Core\Event\Services\EventScheduleResolver;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -17,10 +18,7 @@ class EventBaseResource extends JsonResource
                 'label' => $this->type->label(),
             ],
             'is_published' => (bool) $this->is_published,
-            'start_datetime' => $this->start_datetime?->format('M d, Y g:i A'),
-            'end_datetime' => $this->end_datetime?->format('M d, Y g:i A'),
-            'start_datetime_iso' => $this->start_datetime?->toAtomString(),
-            'end_datetime_iso' => $this->end_datetime?->toAtomString(),
+            ...EventScheduleResolver::resolve($this->resource),
             'location_name' => $this->location_name,
             'created_at' => $this->created_at?->format('M d, Y g:i A'),
             'created_at_iso' => $this->created_at?->toAtomString(),

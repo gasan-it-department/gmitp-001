@@ -9,6 +9,7 @@ import { Municipality } from '@/Core/Types/Municipality/MunicipalityTypes';
 import { PaginatedResponse } from '@/Core/Types/Utility/pagination';
 import AppLayout from '@/layouts/App/AppLayout';
 import { PublishButton } from '@/pages/Announcement/Admin/Notification';
+import { ScheduleList, type Agenda } from '@/pages/Event/Schedules';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { CalendarDays, ChevronDown, Eye, Pencil, Plus, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
@@ -21,6 +22,9 @@ interface EventListItem {
     description: string;
     type: EnumOption;
     is_published: boolean;
+    schedules: Agenda['schedules'];
+    schedule_index: number;
+    schedule_status: Agenda['schedule_status'];
     start_datetime: string | null;
     end_datetime: string | null;
     location_name: string | null;
@@ -318,10 +322,7 @@ export default function EventAdminIndex({ events, filters, type_options, schedul
                                             </span>
                                         </TableCell>
                                         <TableCell className="text-xs text-muted-foreground">
-                                            <div>{event.start_datetime ?? '—'}</div>
-                                            <div className="opacity-70">
-                                                {event.end_datetime ? `to ${event.end_datetime}` : 'No end time specified'}
-                                            </div>
+                                            <ScheduleList item={event} compact />
                                         </TableCell>
                                         <TableCell className="text-sm text-slate-600">
                                             {event.location_name ?? <span className="text-slate-400">No venue specified</span>}

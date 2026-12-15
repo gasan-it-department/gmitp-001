@@ -9,7 +9,7 @@ class GetClientEventDetailsAction
     public function execute(string $municipalId, string $id): Event
     {
         return Event::query()
-            ->with('media')
+            ->with(['media', 'schedules'])
             ->where('municipal_id', $municipalId)
             ->where('is_published', true)
             ->whereKey($id)

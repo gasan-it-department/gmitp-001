@@ -33,6 +33,7 @@ beforeEach(function () {
         $table->softDeletes();
     });
 
+    (require database_path('migrations/2026_12_14_000001_create_event_schedules.php'))->up();
     Schema::create('media', function (Blueprint $table) {
         $table->id();
         $table->string('model_type');
@@ -51,6 +52,7 @@ afterEach(function () {
     activity()->enableLogging();
     CarbonImmutable::setTestNow();
     Schema::dropIfExists('media');
+    Schema::dropIfExists('event_schedules');
     Schema::dropIfExists('events');
 });
 
@@ -388,10 +390,62 @@ function adminEvent(string $municipalId, array $overrides = []): string
         'deleted_at' => null,
     ], $overrides));
 
-    return $overrides['id'] ?? $id;
+    $event = DB::table('events')->find($overrides['id'] ?? $id);
+    DB::table('event_schedules')->insert(['id' => (string) Str::ulid(), 'event_id' => $event->id, 'starts_at' => $event->start_datetime, 'ends_at' => $event->end_datetime]);
+
+    return $event->id;
 }
 
 function eventIds(LengthAwarePaginator $events): array
 {
     return collect($events->items())->pluck('id')->all();
 }
+
+it('stores sessions, skips gaps and presents the next session to mobile clients', function () {
+    $rows = [
+        ['start_date' => '2026-08-10', 'end_date' => '2026-08-10', 'start_time' => '08:00', 'end_time' => '17:00', 'is_all_day' => '0'],
+        ['start_date' => '2026-08-12', 'end_date' => '2026-08-12', 'start_time' => '08:00', 'end_time' => '17:00', 'is_all_day' => '0'],
+        ['start_date' => '2026-08-12', 'end_date' => '2026-08-12', 'start_time' => '18:00', 'end_time' => null, 'is_all_day' => false],
+        ['start_date' => '2026-08-13', 'end_date' => '2026-08-14', 'is_all_day' => true],
+    ];
+    $request = StoreEventRequest::create('/api/event', 'POST', ['type' => 'holiday', 'title' => 'Fiesta', 'description' => 'Test', 'is_published' => true, 'schedules' => $rows]);
+    $request->setContainer(app())->setRedirector(app('redirect'));
+    $request->validateResolved();
+    $event = app(\App\Core\Event\Actions\StoreEventAction::class)->execute(StoreEventDto::fromRequest($request, $this->gasan));
+    $list = (new \App\Core\Event\Actions\GetClientEventsAction)->execute($this->gasan);
+    $data = (new \App\External\Api\Resources\V1\Event\EventListResource($list->first()))->resolve();
+    expect($data['schedules'])->toHaveCount(4)
+        ->and($data['start_datetime'])->toBe('Aug 12, 2026 8:00 AM')
+        ->and($data['schedule_status'])->toBe('upcoming');
+    $action = new GetAdminEventsAction;
+    expect($action->execute($this->gasan, AdminEventFiltersDto::fromArray(['date_from' => '2026-08-11', 'date_to' => '2026-08-11']))->total())->toBe(0);
+    $this->travelTo(now()->setDate(2026, 8, 14));
+    expect(\App\Core\Event\Services\EventScheduleResolver::resolve($event)['schedule_status'])->toBe('ongoing');
+    expect(fn () => \App\Core\Event\Models\EventSchedule::normalize([$rows[0], $rows[0]]))->toThrow(\Illuminate\Validation\ValidationException::class);
+    expect(fn () => \App\Core\Event\Models\EventSchedule::normalize([$rows[3], array_merge($rows[0], ['start_date' => '2026-08-14', 'end_date' => '2026-08-14'])]))->toThrow(\Illuminate\Validation\ValidationException::class);
+});
+
+it('shares published municipal details and schedule fields across web and mobile', function () {
+    $action = new \App\Core\Event\Actions\GetClientEventDetailsAction;
+    $id = adminEvent($this->gasan, ['is_published' => true]);
+    $draft = adminEvent($this->gasan);
+    $event = $action->execute($this->gasan, $id);
+    expect($event->relationLoaded('schedules'))->toBeTrue();
+    $web = (new \App\External\Api\Resources\Event\Client\ClientEventDetailsResource($event))->resolve();
+    $mobile = (new \App\External\Api\Resources\V1\Event\EventDetailsResource($event))->resolve();
+    foreach (['schedules', 'schedule_index', 'schedule_status', 'start_datetime', 'end_datetime', 'start_datetime_iso', 'end_datetime_iso'] as $key) {
+        expect($mobile[$key])->toBe($web[$key]);
+    }
+    expect(fn () => $action->execute($this->gasan, $draft))->toThrow(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+    expect(fn () => $action->execute((string) Str::ulid(), $id))->toThrow(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+});
+
+it('round trips legacy and deleted records through the schedule migration', function () {
+    adminEvent($this->gasan, ['end_datetime' => null]);
+    adminEvent($this->gasan, ['deleted_at' => now()]);
+    $migration = require database_path('migrations/2026_12_14_000001_create_event_schedules.php');
+    $migration->down();
+    $migration->up();
+    expect(DB::table('event_schedules')->count())->toBe(2)
+        ->and(DB::table('event_schedules')->whereNull('ends_at')->count())->toBe(1);
+});

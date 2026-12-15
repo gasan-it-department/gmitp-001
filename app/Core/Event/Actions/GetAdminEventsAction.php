@@ -14,8 +14,13 @@ class GetAdminEventsAction
     {
         $now = CarbonImmutable::now(config('app.timezone'));
 
-        $query = Event::query()
-            ->with(['media'])
+        $summary = \Illuminate\Support\Facades\DB::table('event_schedules')
+            ->selectRaw('event_id, min(starts_at) as first_start, max(coalesce(ends_at, starts_at)) as last_end')
+            ->selectRaw('min(case when starts_at <= ? and ends_at >= ? then ends_at end) as active_end', [$now, $now])
+            ->selectRaw('min(case when starts_at > ? then starts_at end) as next_start', [$now])
+            ->groupBy('event_id');
+        $query = Event::query()->select('events.*')->joinSub($summary, 'agenda', 'agenda.event_id', '=', 'events.id')
+            ->with(['media', 'schedules'])
             ->where('municipal_id', $municipalId)
             ->when($filters->search, function (Builder $query, string $search): void {
                 $query->where(function (Builder $query) use ($search): void {
@@ -29,70 +34,23 @@ class GetAdminEventsAction
                 'is_published',
                 $publication === AdminEventFiltersDto::PUBLICATION_PUBLISHED,
             ))
-            ->when($filters->dateFrom, fn (Builder $query, string $date) => $query->whereRaw(
-                'COALESCE(end_datetime, start_datetime) >= ?',
-                [CarbonImmutable::parse($date, config('app.timezone'))->startOfDay()],
-            ))
-            ->when($filters->dateTo, fn (Builder $query, string $date) => $query->where(
-                'start_datetime',
-                '<=',
-                CarbonImmutable::parse($date, config('app.timezone'))->endOfDay(),
-            ));
-
-        $this->applySchedule($query, $filters, $now);
-        $this->applySort($query, $filters, $now);
-
-        return $query
-            ->orderBy('id')
-            ->paginate(AdminEventFiltersDto::PER_PAGE)
-            ->withQueryString();
-    }
-
-    private function applySchedule(Builder $query, AdminEventFiltersDto $filters, CarbonImmutable $now): void
-    {
+            ->when($filters->dateFrom || $filters->dateTo, fn ($q) => $q->whereHas('schedules', fn ($dates) => $dates
+                ->when($filters->dateFrom, fn ($d, $date) => $d->whereRaw('coalesce(ends_at,starts_at) >= ?', [$date.' 00:00:00']))
+                ->when($filters->dateTo, fn ($d, $date) => $d->where('starts_at', '<=', $date.' 23:59:59'))));
         match ($filters->schedule) {
-            AdminEventFiltersDto::SCHEDULE_ONGOING => $query
-                ->where('start_datetime', '<=', $now)
-                ->where('end_datetime', '>=', $now),
-            AdminEventFiltersDto::SCHEDULE_UPCOMING => $query->where('start_datetime', '>', $now),
-            AdminEventFiltersDto::SCHEDULE_PAST => $query->where(function (Builder $query) use ($now): void {
-                $query
-                    ->where('end_datetime', '<', $now)
-                    ->orWhere(function (Builder $query) use ($now): void {
-                        $query
-                            ->whereNull('end_datetime')
-                            ->where('start_datetime', '<=', $now);
-                    });
-            }),
+            AdminEventFiltersDto::SCHEDULE_ONGOING => $query->whereNotNull('active_end'),
+            AdminEventFiltersDto::SCHEDULE_UPCOMING => $query->whereNull('active_end')->whereNotNull('next_start'),
+            AdminEventFiltersDto::SCHEDULE_PAST => $query->whereNull('active_end')->whereNull('next_start'),
             default => null,
         };
-    }
-
-    private function applySort(Builder $query, AdminEventFiltersDto $filters, CarbonImmutable $now): void
-    {
         match ($filters->sort) {
-            AdminEventFiltersDto::SORT_START_ASC => $query->orderBy('start_datetime'),
-            AdminEventFiltersDto::SORT_START_DESC => $query->orderByDesc('start_datetime'),
+            AdminEventFiltersDto::SORT_START_ASC => $query->orderBy('first_start'),
+            AdminEventFiltersDto::SORT_START_DESC => $query->orderByDesc('first_start'),
             AdminEventFiltersDto::SORT_UPDATED_DESC => $query->orderByDesc('updated_at'),
-            default => $this->applyRelevanceSort($query, $now),
+            default => $query->orderByRaw('case when active_end is not null then 0 when next_start is not null then 1 else 2 end')
+                ->orderByRaw('coalesce(active_end,next_start) asc')->orderByDesc('last_end'),
         };
-    }
 
-    private function applyRelevanceSort(Builder $query, CarbonImmutable $now): void
-    {
-        $query
-            ->orderByRaw(
-                'CASE WHEN start_datetime <= ? AND end_datetime >= ? THEN 0 WHEN start_datetime > ? THEN 1 ELSE 2 END',
-                [$now, $now, $now],
-            )
-            ->orderByRaw(
-                'CASE WHEN start_datetime <= ? AND end_datetime >= ? THEN end_datetime END ASC',
-                [$now, $now],
-            )
-            ->orderByRaw('CASE WHEN start_datetime > ? THEN start_datetime END ASC', [$now])
-            ->orderByRaw(
-                'CASE WHEN start_datetime <= ? AND (end_datetime < ? OR end_datetime IS NULL) THEN COALESCE(end_datetime, start_datetime) END DESC',
-                [$now, $now],
-            );
+        return $query->orderBy('events.id')->paginate(AdminEventFiltersDto::PER_PAGE)->withQueryString();
     }
 }
