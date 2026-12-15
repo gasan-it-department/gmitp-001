@@ -19,7 +19,8 @@ import { ArrowLeft, ExternalLink, EyeOff, Globe, Layers, MapPin, Search } from '
 import { useEffect, useRef, useState } from 'react';
 import { CemeteryWorkspaceHeading } from '../Admin/Components/CemeteryWorkspaceHeading';
 import type { WalkingGraph } from '../Admin/Maps/walking-network';
-import LocatorMap, { hasLocatorMap, LocationText, type Background, type Place } from './LocatorMap';
+import { hasLocatorMap, LocationText } from './LocatorDetails';
+import LocatorMap, { type Background, type Place } from './LocatorMap';
 
 type Row = { id: string; preview: Place };
 type Image = { id: string; name: string; category: string; public_locator: boolean; active: boolean };

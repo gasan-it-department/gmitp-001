@@ -40,11 +40,11 @@ beforeEach(function () {
         $table->softDeletes();
         $table->timestamps();
     });
-    (require database_path('migrations/2026_11_04_000001_create_facility_tables.php'))->up();
+    (require database_path('migrations/2026_11_04_000001_create_facilities_table.php'))->up();
 });
 
 afterEach(function () {
-    (require database_path('migrations/2026_11_04_000001_create_facility_tables.php'))->down();
+    (require database_path('migrations/2026_11_04_000001_create_facilities_table.php'))->down();
     Schema::dropIfExists('events');
     Schema::dropIfExists('announcements');
     Schema::dropIfExists('municipalities');
@@ -82,6 +82,8 @@ it('lists active municipality pages and only published public content', function
         ->assertSee(route('government.roster', ['municipality' => 'gasan-4905']), false)
         ->assertSee(route('transparency.index', ['municipality' => 'gasan-4905']), false)
         ->assertSee(route('feedback.create', ['municipality' => 'gasan-4905']), false)
+        ->assertSee(route('cemetery.locator', ['municipality' => 'gasan-4905']), false)
+        ->assertSee(route('establishment.public.index', ['municipality' => 'gasan-4905']), false)
         ->assertSee(route('announcement.show', ['municipality' => 'gasan-4905', 'announcement' => $publishedAnnouncementId]), false)
         ->assertSee(route('event.show', ['municipality' => 'gasan-4905', 'event' => $publishedEventId]), false)
         ->assertSee(route('facility.index', ['municipality' => 'gasan-4905']), false)

@@ -1,10 +1,14 @@
 import PublicLayout from '@/layouts/Public/PublicLayout';
 import { Check, ChevronRight, MapPin, Search } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import '../Admin/Maps/cemetery-map.css';
 import type { WalkingGraph } from '../Admin/Maps/walking-network';
 import type { CemeteryOverview } from './locator-overview';
-import LocatorMap, { hasLocatorMap, LocationText, type Background, type Place, type StreetMap } from './LocatorMap';
+import { hasLocatorMap, LocationText } from './LocatorDetails';
+import type { Background, Place, StreetMap } from './LocatorMap';
+
+const LocatorMap = lazy(() => import('./LocatorMap'));
+
 export default function GraveLocator({
     municipality,
     available,
@@ -63,7 +67,14 @@ export default function GraveLocator({
     };
 
     return (
-        <PublicLayout title={title}>
+        <PublicLayout
+            title={isGasan ? 'Gasan Cemetery Map and Grave Locator' : title}
+            description={
+                isGasan
+                    ? 'Find burial locations at Gasan Memorial Heritage Park in Gasan, Marinduque. Search by name and explore the interactive cemetery map.'
+                    : undefined
+            }
+        >
             <section className="cemetery-map-workspace">
                 <div className="mx-auto max-w-screen-2xl">
                     <header className="cemetery-map-heading">
@@ -218,18 +229,22 @@ export default function GraveLocator({
                                     )}
                                 </div>
                                 {canShowMap ? (
-                                    <LocatorMap
-                                        key={siteId}
-                                        place={place}
-                                        images={siteImages}
-                                        walking={walking}
-                                        overview={site}
-                                        streetMap={streetMap}
-                                        viewBounds={viewBounds}
-                                        pinPulse={pinPulse}
-                                        hideCompassOnMobile
-                                        scrollWheelZoom
-                                    />
+                                    <Suspense fallback={<div className="min-h-56 lg:min-h-[28rem]" />}>
+                                        {typeof window !== 'undefined' && (
+                                            <LocatorMap
+                                                key={siteId}
+                                                place={place}
+                                                images={siteImages}
+                                                walking={walking}
+                                                overview={site}
+                                                streetMap={streetMap}
+                                                viewBounds={viewBounds}
+                                                pinPulse={pinPulse}
+                                                hideCompassOnMobile
+                                                scrollWheelZoom
+                                            />
+                                        )}
+                                    </Suspense>
                                 ) : (
                                     <div className="grid min-h-56 place-items-center bg-[#fafbf7] p-6 text-center lg:min-h-[28rem]">
                                         <div className="space-y-2 text-sm text-(--map-muted)">

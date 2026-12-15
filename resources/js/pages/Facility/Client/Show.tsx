@@ -167,7 +167,9 @@ function FacilityHours({ facility }: { facility: FacilityDetails }) {
 export default function FacilityShow({ facility }: { facility: FacilityDetails }) {
     const { currentMunicipality, seo } = usePage<{ currentMunicipality: Municipality; seo: SeoSharedData }>().props;
     const path = `/${currentMunicipality.slug}/facility`;
-    const background = facility.image_url ?? (currentMunicipality.slug === 'gasan-4905' ? '/assets/municipal-park-hero-colored.webp' : null);
+    const isGasan = currentMunicipality.slug === 'gasan-4905';
+    const location = isGasan ? 'Gasan, Marinduque' : currentMunicipality.name;
+    const background = facility.image_url ?? (isGasan ? '/assets/municipal-park-hero-colored.webp' : null);
     const hasDetails = Boolean(
         facility.image_url || facility.description || facility.address || facility.contact_name || facility.contact_phone || facility.contact_email,
     );
@@ -175,8 +177,8 @@ export default function FacilityShow({ facility }: { facility: FacilityDetails }
 
     return (
         <PublicLayout
-            title={facility.name}
-            description={facility.description ?? `Operating hours for ${facility.name}.`}
+            title={`${facility.name} – Operating Hours in ${location}`}
+            description={facility.description?.trim() || `Check opening hours, schedules, and temporary closures for ${facility.name} in ${location}.`}
             canonicalUrl={absoluteUrl(`${path}/${facility.id}`, seo.site_url)}
             imageUrl={facility.image_url ?? undefined}
         >

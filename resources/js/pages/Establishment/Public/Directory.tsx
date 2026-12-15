@@ -48,6 +48,10 @@ export default function Directory({ listing, listings, filters = {} }: Props) {
         return params.size ? path + '?' + params : path;
     };
     const title = listing?.name ?? 'Hotels & Resorts';
+    const isGasanDirectory = !listing && town.slug === 'gasan-4905';
+    const description = isGasanDirectory
+        ? 'Discover hotels, beach resorts, and accommodations in Gasan, Marinduque. Explore places to stay, view photos, and find contact information.'
+        : (listing?.description ?? `Find hotels and resorts in ${town.name}.`);
     const details = listing
         ? [
               ['Address', [listing.address, listing.barangay_name].filter(Boolean).join(', ')],
@@ -61,8 +65,8 @@ export default function Directory({ listing, listings, filters = {} }: Props) {
         : [];
     return (
         <PublicLayout
-            title={title}
-            description={listing?.description ?? 'Find hotels and resorts in ' + town.name + '.'}
+            title={isGasanDirectory ? 'Hotels and Resorts in Gasan, Marinduque' : title}
+            description={description}
             imageUrl={listing?.cover?.url}
         >
             <main className={scenic ? 'est-directory est-public est-scenic relative isolate min-h-[74svh]!' : 'est-directory est-public'}>

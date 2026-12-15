@@ -92,7 +92,7 @@ export default function Facilities({
 }) {
     const { currentMunicipality, seo } = usePage<{ currentMunicipality: Municipality; seo: SeoSharedData }>().props;
     const path = `/${currentMunicipality.slug}/facility`;
-    const hasParkIllustration = currentMunicipality.slug === 'gasan-4905';
+    const isGasan = currentMunicipality.slug === 'gasan-4905';
     const activeType = filters.type ?? '';
     const hasFilters = Boolean(filters.search || activeType);
     const typeOptions = [{ value: '', label: 'All facilities' }, ...types];
@@ -103,13 +103,17 @@ export default function Facilities({
 
     return (
         <PublicLayout
-            title="Public Facilities & Operating Hours"
-            description={`Operating hours and updates for public facilities in ${currentMunicipality.name}.`}
+            title={isGasan ? 'Public Facilities in Gasan, Marinduque – Operating Hours & Schedules' : 'Public Facilities & Operating Hours'}
+            description={
+                isGasan
+                    ? 'Explore public facilities in Gasan, Marinduque. Check opening hours, operating schedules, temporary closures, and updates for municipal parks and recreational facilities.'
+                    : `Operating hours and updates for public facilities in ${currentMunicipality.name}.`
+            }
             canonicalUrl={absoluteUrl(path, seo.site_url)}
         >
             <div className="flex-1 bg-stone-50">
                 <header className="relative isolate overflow-hidden bg-[#faf4dd] text-emerald-950">
-                    {hasParkIllustration && (
+                    {isGasan && (
                         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-48 md:top-0 md:h-auto">
                             <img
                                 src="/assets/municipal-park-hero-colored.webp"
@@ -121,7 +125,7 @@ export default function Facilities({
                         </div>
                     )}
                     <div
-                        className={cn('mx-auto max-w-7xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14 md:pb-24 lg:px-8', hasParkIllustration && 'max-md:pb-52')}
+                        className={cn('mx-auto max-w-7xl px-4 pt-10 pb-20 sm:px-6 sm:pt-14 md:pb-24 lg:px-8', isGasan && 'max-md:pb-52')}
                     >
                         <p className="flex items-center gap-2 text-sm font-medium text-emerald-800">
                             <MapPin className="size-4 shrink-0" aria-hidden="true" />

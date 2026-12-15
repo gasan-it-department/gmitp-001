@@ -26,6 +26,8 @@ class SitemapController extends Controller
         'event.index',
         'facility.index',
         'feedback.create',
+        'cemetery.locator',
+        'establishment.public.index',
     ];
 
     public function __invoke(): Response
