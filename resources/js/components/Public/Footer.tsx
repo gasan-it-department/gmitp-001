@@ -1,9 +1,19 @@
+import { useMunicipality } from '@/Core/Context/MunicipalityContext';
 import Utility from '@/pages/Utility/Utility';
 import { Link } from '@inertiajs/react';
-import { SiFacebook, SiInstagram, SiX, SiYoutube } from 'react-icons/si';
+import { SiFacebook } from 'react-icons/si';
+
+function PhoneLink({ number }: { number: string }) {
+    const digits = number.replace(/[^\d+]/g, '');
+    if (!/^\+?\d+$/.test(digits) || /[,;/]/.test(number)) return <span>{number}</span>;
+
+    return <a href={`tel:${digits}`} className="hover:underline">{number}</a>;
+}
 
 export default function Footer() {
-    // Retrieve App Version (configured in vite.config.js)
+    const { currentMunicipality, contact, hotlines, logoUrl } = useMunicipality();
+    const facebook = contact?.facebook_url?.trim();
+    const accent = contact?.primary_color_hex?.replace(/^#/, '');
     const appVersion = Utility().getCurrentWebsiteVersion();
 
     return (
@@ -16,41 +26,29 @@ export default function Footer() {
                     {/* COLUMN 1: SOCIAL MEDIA & CONTACT */}
                     <div className="flex flex-1 flex-col items-start space-y-6">
                         <div className="space-y-2">
-                            <span className="text-lg font-black uppercase tracking-widest">Connect With Us</span>
-                            <div className="h-1 w-12 bg-primary-foreground/30 rounded-full" />
+                            <div className="flex items-center gap-3">
+                                {logoUrl && <img src={logoUrl} alt={currentMunicipality.name} className="size-11 rounded-full object-contain" />}
+                                <span className="text-lg font-black uppercase tracking-widest">Connect With Us</span>
+                            </div>
+                            <div className="h-1 w-12 rounded-full bg-primary-foreground/30" style={{ backgroundColor: accent ? `#${accent}` : undefined }} />
                         </div>
                         
-                        <div className="flex flex-row items-center gap-3">
-                            {[
-                                { icon: SiFacebook, href: "https://facebook.com", label: "Facebook" },
-                                { icon: SiX, href: "https://twitter.com", label: "X (Twitter)" },
-                                { icon: SiInstagram, href: "https://instagram.com", label: "Instagram" },
-                                { icon: SiYoutube, href: "https://youtube.com", label: "YouTube" },
-                            ].map((item, idx) => (
-                                <a
-                                    key={idx}
-                                    href={item.href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    aria-label={item.label}
-                                    className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-foreground/10 text-primary-foreground transition-all hover:bg-primary-foreground hover:text-primary hover:-translate-y-1 hover:shadow-lg"
-                                >
-                                    <item.icon className="h-5 w-5" />
-                                </a>
-                            ))}
-                        </div>
+                        {facebook && /^https?:\/\//i.test(facebook) && (
+                            <a href={facebook} target="_blank" rel="noopener noreferrer" aria-label="Facebook"
+                                className="flex size-10 items-center justify-center rounded-xl bg-primary-foreground/10 hover:bg-primary-foreground hover:text-primary">
+                                <SiFacebook className="size-5" />
+                            </a>
+                        )}
 
-                        <div className="flex flex-col space-y-2 text-sm font-medium text-primary-foreground/70">
-                            <p className="leading-relaxed">
-                                Municipal Hall, Barangay Dos,<br />
-                                Gasan, Marinduque, Philippines 4905
-                            </p>
-                            <a href="mailto:officeofthemayor.gasan@gmail.com" className="hover:text-white transition-colors hover:underline decoration-1 underline-offset-4">
-                                officeofthemayor.gasan@gmail.com
-                            </a>
-                            <a href="tel:0423421074" className="hover:text-white transition-colors hover:underline decoration-1 underline-offset-4">
-                                (042) 342-1074
-                            </a>
+                        <div className="flex min-w-0 flex-col gap-2 text-sm font-medium break-words text-primary-foreground/80">
+                            {currentMunicipality?.slug === 'gasan-4905' && (
+                                <p>Municipal Hall, Barangay Dos,<br />Gasan, Marinduque, Philippines {currentMunicipality.zip_code}</p>
+                            )}
+                            {contact?.contact_email && (
+                                <a className="break-all hover:underline" href={`mailto:${contact.contact_email}`}>{contact.contact_email}</a>
+                            )}
+                            {contact?.trunkline_phone && <PhoneLink number={contact.trunkline_phone} />}
+                            {contact?.office_hours && <p className="whitespace-pre-line">Office hours: {contact.office_hours}</p>}
                         </div>
                     </div>
 
@@ -85,42 +83,24 @@ export default function Footer() {
                         </div>
                     </div>
 
-                    {/* COLUMN 3: EMERGENCY HOTLINE */}
-                    <div className="flex flex-1 flex-col items-start space-y-6">
-                        <div className="space-y-2">
-                            <span className="text-lg font-black uppercase tracking-widest text-red-300">Emergency</span>
-                            <div className="h-1 w-12 bg-red-400/50 rounded-full" />
+                    {hotlines.length > 0 && (
+                        <div className="flex min-w-0 flex-1 flex-col items-start gap-6">
+                            <div className="space-y-2">
+                                <span className="text-lg font-black uppercase tracking-widest text-red-300">Emergency</span>
+                                <div className="h-1 w-12 rounded-full bg-red-400/50" />
+                            </div>
+                            <ul className="w-full divide-y divide-primary-foreground/10">
+                                {hotlines.map((hotline) => (
+                                    <li key={hotline.id} className="space-y-1 py-4 text-lg font-bold break-words first:pt-0 last:pb-0">
+                                        <span className="block text-xs font-black uppercase tracking-widest text-primary-foreground/70">
+                                            {hotline.name}
+                                        </span>
+                                        <PhoneLink number={hotline.number} />
+                                    </li>
+                                ))}
+                            </ul>
                         </div>
-
-                        <div className="flex flex-col space-y-5 text-sm w-full">
-                            
-                            {/* MDRRMO */}
-                            <div className="group space-y-1">
-                                <span className="block text-xs font-black uppercase tracking-widest text-primary-foreground/60 group-hover:text-primary-foreground transition-colors">MDRRMO</span>
-                                <div className="flex flex-col gap-1 font-bold text-lg">
-                                    <a href="tel:0423320833" className="hover:text-red-300 transition-colors">(042) 332-0833</a>
-                                    <a href="tel:09091099922" className="text-sm font-medium text-primary-foreground/80 hover:text-white">0909-109-9922 (SMART)</a>
-                                    <a href="tel:09190046" className="text-sm font-medium text-primary-foreground/80 hover:text-white">0919-004-6 (SMART)</a>
-                                </div>
-                            </div>
-
-                            <div className="h-px w-full bg-primary-foreground/10" />
-
-                            {/* PNP */}
-                            <div className="group space-y-1">
-                                <span className="block text-xs font-black uppercase tracking-widest text-primary-foreground/60 group-hover:text-primary-foreground transition-colors">Gasan Police</span>
-                                <a href="tel:09123456789" className="block text-lg font-bold hover:text-red-300 transition-colors">0912-345-6789</a>
-                            </div>
-
-                            <div className="h-px w-full bg-primary-foreground/10" />
-
-                            {/* BFP */}
-                            <div className="group space-y-1">
-                                <span className="block text-xs font-black uppercase tracking-widest text-primary-foreground/60 group-hover:text-primary-foreground transition-colors">Fire Protection</span>
-                                <a href="tel:09123456789" className="block text-lg font-bold hover:text-red-300 transition-colors">0912-345-6789</a>
-                            </div>
-                        </div>
-                    </div>
+                    )}
                 </div>
 
                 {/* Footer Bottom */}
@@ -129,7 +109,7 @@ export default function Footer() {
                     <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-4 text-center sm:text-left">
                         <span>© {new Date().getFullYear()} All Rights Reserved</span>
                         <span className="hidden sm:inline">•</span>
-                        <span>Developed by Gasan IT Section</span>
+                        <span>Developed by Gasan IT Task Force</span>
                     </div>
 
                     <div className="flex items-center gap-6">

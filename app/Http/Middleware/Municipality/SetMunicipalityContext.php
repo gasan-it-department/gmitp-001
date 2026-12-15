@@ -64,6 +64,12 @@ class SetMunicipalityContext
                     'zip_code' => $municipality->zip_code,
                     'psgc_municipal_id' => $municipality->psgc_municipal_id,
                     'settings' => (new MunicipalitySettingsResource($municipality))->resolve(),
+                    'hotlines' => $municipality->hotlines()
+                        ->where('is_active', true)
+                        ->orderBy('sort_order')
+                        ->orderBy('name')
+                        ->orderBy('id')
+                        ->get(['id', 'name', 'number']),
                 ];
             },
         ]);

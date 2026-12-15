@@ -1,29 +1,38 @@
 import { usePage } from '@inertiajs/react';
 import { createContext, ReactNode, useContext } from 'react';
 
-// 1. Define the Settings structure
+type MunicipalityContact = {
+    contact_email: string | null;
+    trunkline_phone: string | null;
+    office_hours: string | null;
+    facebook_url: string | null;
+    primary_color_hex: string | null;
+};
+
+type Hotline = { id: string; name: string; number: string };
+
 type MunicipalitySettings = {
     id: string;
     logo_url: string | null;
-    banner_urls: string | null;
-    homeTitle: string | null;
-    primaryColor: string | null;
+    banner_urls: { id: string | number; name: string; url: string }[];
+    settings: MunicipalityContact;
 };
 
-// 2. Add settings to the Municipality type
 type Municipality = {
     id: string;
     name: string;
     slug: string;
     zip_code: string;
     settings: MunicipalitySettings | null;
+    hotlines: Hotline[];
 };
 
-// 3. UPDATE: Add settingsId to the Context Type
 type MunicipalityContextType = {
     currentMunicipality: Municipality;
     logoUrl: string | null;
-    settingsId: string | undefined; // <--- ADD THIS
+    settingsId: string | undefined;
+    contact: MunicipalityContact | null;
+    hotlines: Hotline[];
 };
 
 const MunicipalityContext = createContext<MunicipalityContextType | undefined>(undefined);
@@ -32,17 +41,17 @@ export const MunicipalityProvider = ({ children }: { children: ReactNode }) => {
     // Fetch data from Inertia shared props
     const { currentMunicipality } = usePage<{ currentMunicipality: Municipality }>().props;
 
-    // 4. Derive values safely
     const logoUrl = currentMunicipality?.settings?.logo_url ?? null;
     const settingsId = currentMunicipality?.settings?.id;
 
-    // Debugging log
     return (
         <MunicipalityContext.Provider
             value={{
                 currentMunicipality,
                 logoUrl,
                 settingsId,
+                contact: currentMunicipality?.settings?.settings ?? null,
+                hotlines: currentMunicipality?.hotlines ?? [],
             }}
         >
             {children}
