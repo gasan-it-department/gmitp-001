@@ -6,7 +6,6 @@ use App\External\Web\Controllers\Feedback\Admin\FeedbackAdminController;
 use App\External\Web\Controllers\Feedback\Admin\ShowFeedbackDetailsController;
 use App\External\Web\Controllers\Feedback\Client\CreateFeedbackController;
 use App\External\Web\Controllers\Feedback\Client\CreateDepartmentFeedbackController;
-use App\External\Web\Controllers\Feedback\Client\DepartmentRatingsController;
 use App\External\Web\Controllers\Feedback\Client\ListFeedbackController;
 use App\External\Web\Controllers\Feedback\Client\ShowFeedbackController;
 use App\External\Web\Controllers\Feedback\Client\StoreDepartmentFeedbackController;
@@ -45,7 +44,6 @@ Route::prefix('{municipality}/feedback/client')
             ->whereUlid('department')
             ->middleware('throttle:3,1')
             ->name('department.store');
-        Route::get('/department-ratings', DepartmentRatingsController::class)->name('department-ratings');
 
         Route::middleware('auth')->group(function () {
             Route::get('/', ListFeedbackController::class)->name('list');

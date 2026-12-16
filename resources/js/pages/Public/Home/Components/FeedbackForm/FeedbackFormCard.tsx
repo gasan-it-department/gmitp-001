@@ -3,7 +3,7 @@ import { useMunicipality } from '@/Core/Context/MunicipalityContext';
 import ClassicDialog from '@/pages/Utility/ClassicDialog';
 import feedback from '@/routes/feedback';
 import { Link } from '@inertiajs/react';
-import { ArrowRight, MessageSquare, Star } from 'lucide-react';
+import { ArrowRight, MessageSquare } from 'lucide-react';
 import { useState } from 'react';
 import ServiceCardIllustration from '../ServiceCardIllustration';
 import { FeedbackFormDialog } from './FeedbackFormDialog';
@@ -20,8 +20,6 @@ export default function FeedbackUi() {
         hideNegativeButton: false,
         action: '',
     });
-
-    const ratingsUrl = `/${currentMunicipality.slug}/feedback/client/department-ratings`;
 
     return (
         <Card className="relative isolate overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-4 shadow-none transition-colors hover:border-slate-300">
@@ -45,13 +43,6 @@ export default function FeedbackUi() {
                     >
                         Magpadala
                         <ArrowRight size={16} />
-                    </Link>
-                    <Link
-                        href={ratingsUrl}
-                        className="inline-flex min-h-9 items-center gap-1.5 px-1 text-sm font-medium text-slate-700 hover:underline"
-                    >
-                        <Star size={16} />
-                        Tingnan ang ratings
                     </Link>
                 </div>
 
