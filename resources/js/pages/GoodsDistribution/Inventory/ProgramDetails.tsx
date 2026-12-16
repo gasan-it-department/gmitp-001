@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import goodsDistribution from '@/routes/goodsDistribution';
 import { Link, router } from '@inertiajs/react';
-import { Plus } from 'lucide-react';
+import { ArrowLeftRight, Boxes, ClipboardList, Files, Plus, ReceiptText, Timer, Truck } from 'lucide-react';
 import type { BulkDispatch } from '../BulkDispatch/types';
 import { Filters, programUrl, quantity, ReceiptPrograms, StateBadge, useInventoryContext, withProgram } from './components';
 import { DirectoryLayout, DirectoryPagination, DirectoryPanel, DirectoryStatus } from './DirectoryLayout';
@@ -19,11 +19,97 @@ type ProgramRecords =
     | { tab: 'receipts'; records: PageData<Receipt> }
     | { tab: 'movements'; records: PageData<Movement> }
     | { tab: 'dispatches'; records: PageData<BulkDispatch> };
+
+const programTabs = [
+    { value: 'stock', label: 'Stock', icon: Boxes },
+    { value: 'items', label: 'Items', icon: ClipboardList },
+    { value: 'receipts', label: 'Receipts', icon: ReceiptText },
+    { value: 'movements', label: 'Movements', icon: ArrowLeftRight },
+    { value: 'dispatches', label: 'Dispatches', icon: Truck },
+    { value: 'documents', label: 'Documents', icon: Files },
+    { value: 'cooldown', label: 'Cooldown', icon: Timer },
+] as const;
+
 export type ProgramDetailsProps = Omit<CommonProps, 'program'> & {
     program: Program;
     options: Options;
     canIntakeDistribution?: boolean;
 } & ProgramRecords;
+
+const stockColumns = [
+    ['balance', 'On hand'],
+    ['reserved', 'Reserved'],
+    ['available', 'Available'],
+    ['with_staff', 'With staff'],
+    ['reported_distributed', 'Reported distributed'],
+    ['returned', 'Returned'],
+] as const;
+
+function ProgramStock({ items, itemUrl }: { items: InventoryItem[]; itemUrl: (id: string) => string }) {
+    if (!items.length) return null;
+
+    const rows = items.map((item) => {
+        const identity = (
+            <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <Link className="font-semibold hover:underline" href={itemUrl(item.id)}>{item.name}</Link>
+                    <p className="mt-1 text-xs font-normal text-[#60716a]">{item.code}</p>
+                </div>
+                <DirectoryStatus active={item.is_active} />
+            </div>
+        );
+        const values = stockColumns.map(([key, label]) => {
+            const amount = item[key] ?? (key === 'available' ? item.balance : '0');
+            const tone = key !== 'available' ? '' : Number(amount) > 0
+                ? 'font-semibold text-[#245e4f]'
+                : 'rounded bg-amber-50 px-1.5 py-1 font-semibold text-amber-900';
+
+            return {
+                label,
+                value: <span className={tone}>{quantity(amount)} {item.base_unit}</span>,
+            };
+        });
+        return { id: item.id, identity, values };
+    });
+
+    return (
+        <>
+            <table aria-label="Stock by item" className="hidden w-full text-right text-sm tabular-nums @min-[960px]/goods:table">
+                <thead>
+                    <tr>
+                        <th scope="col" className="w-[28%] px-5 py-3 text-left">Item</th>
+                        {stockColumns.map(([key, label]) => <th key={key} scope="col" className="px-3 py-3 text-[#53665d] last:pr-5">{label}</th>)}
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-[#e8ede9]">
+                    {rows.map(({ id, identity, values }) => (
+                        <tr key={id} className="hover:bg-[#fafcfb]">
+                            <th scope="row" className="px-5 py-4 text-left">{identity}</th>
+                            {values.map(({ label, value }) => (
+                                <td key={label} className="px-3 py-4 [overflow-wrap:anywhere] last:pr-5">{value}</td>
+                            ))}
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            <ul className="space-y-3 border-y border-[#e8ede9] bg-[#f6f8f7] p-3 text-sm @min-[960px]/goods:hidden">
+                {rows.map(({ id, identity, values }) => (
+                    <li key={id} className="rounded-lg border border-[#dfe6e1] bg-white p-4">
+                        {identity}
+                        <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[#e8ede9] pt-3 @min-[480px]/goods:grid-cols-3">
+                            {values.map(({ label, value }) => (
+                                <div key={label}>
+                                    <dt className="mb-1 text-xs text-[#60716a]">{label}</dt>
+                                    <dd className="tabular-nums [overflow-wrap:anywhere]">{value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </li>
+                ))}
+            </ul>
+        </>
+    );
+}
 
 export default function ProgramDetails(props: ProgramDetailsProps) {
     const { program, tab, filters, options, canManage } = props;
@@ -36,8 +122,15 @@ export default function ProgramDetails(props: ProgramDetailsProps) {
     return (
         <DirectoryLayout
             title={program.name}
+            subtitle={
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#53665d]">
+                    <span className="font-mono text-xs [overflow-wrap:anywhere]">{program.code}</span>
+                    <DirectoryStatus active={program.is_active} />
+                    {program.description && <p className="w-full max-w-3xl [overflow-wrap:anywhere]">{program.description}</p>}
+                </div>
+            }
             actions={
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 [&>a]:grow [&>a]:shadow-none">
                     {props.canIntakeDistribution && program.is_active && (
                         <Button variant="outline" asChild>
                             <Link href={`${goodsDistribution.requests.create.url({ municipality: slug })}?program_id=${program.id}`}>
@@ -49,7 +142,7 @@ export default function ProgramDetails(props: ProgramDetailsProps) {
                     {props.canPrepareBulk && program.is_active && (
                         <Button variant="outline" asChild>
                             <Link href={`${goodsDistribution.bulk.create.url({ municipality: slug })}?program_id=${program.id}`}>
-                                <Plus className="size-4" />
+                                <Truck className="size-4" />
                                 New bulk dispatch
                             </Link>
                         </Button>
@@ -57,7 +150,7 @@ export default function ProgramDetails(props: ProgramDetailsProps) {
                     {canManage && program.is_active && (
                         <Button asChild className="h-9 bg-[#245e4f] text-white shadow-none hover:bg-[#194c3e]">
                             <Link href={programUrl(slug, program.id, 'create')}>
-                                <Plus className="size-4" />
+                                <Boxes className="size-4" />
                                 Receive stock
                             </Link>
                         </Button>
@@ -65,18 +158,25 @@ export default function ProgramDetails(props: ProgramDetailsProps) {
                 </div>
             }
         >
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-                <span className="text-muted-foreground">{program.code}</span>
-                <DirectoryStatus active={program.is_active} />
-                {program.description && <p className="w-full max-w-3xl break-words text-muted-foreground">{program.description}</p>}
-            </div>
             <Tabs value={tab} onValueChange={(value) => router.get(url, { tab: value }, { preserveScroll: true })}>
-                <TabsList className="h-auto max-w-full flex-wrap justify-start bg-[#eaf1ed] shadow-none">
-                    {(['stock', 'items', 'receipts', 'movements', ...(props.canViewBulk ? ['dispatches' as const] : []), 'documents', 'cooldown'] as const).map((value) => (
-                        <TabsTrigger key={value} value={value} className="capitalize">
-                            {value}
-                        </TabsTrigger>
-                    ))}
+                <TabsList
+                    aria-label="Program sections"
+                    className="h-auto w-full flex-wrap justify-start gap-1 border border-[#dfe6e1] bg-white p-1 shadow-none"
+                >
+                    {programTabs.map(({ value, label, icon: Icon }) => {
+                        if (value === 'dispatches' && !props.canViewBulk) return null;
+
+                        return (
+                            <TabsTrigger
+                                key={value}
+                                value={value}
+                                className="h-11 flex-auto basis-30 gap-2 px-2 text-[#475952] hover:bg-[#eff5f2] hover:text-[#194c3e] focus-visible:ring-inset data-[state=active]:bg-[#245e4f] data-[state=active]:text-white data-[state=active]:shadow-none @min-[900px]/goods:h-10"
+                            >
+                                <Icon aria-hidden="true" />
+                                {label}
+                            </TabsTrigger>
+                        );
+                    })}
                 </TabsList>
             </Tabs>
             {props.tab === 'cooldown' ? (
@@ -129,43 +229,7 @@ export default function ProgramDetails(props: ProgramDetailsProps) {
                 >
                     <div className="[&_a]:text-[#245e4f] [&_table]:table-fixed [&_th]:font-medium [&_thead]:border-y [&_thead]:border-[#e8ede9] [&_thead]:bg-[#f8faf9] [&_thead]:text-xs [&_thead]:text-[#75827c]">
                         {props.tab === 'stock' && (
-                            <table className="w-full text-left text-sm">
-                                <thead className="hidden border-b bg-muted/40 @min-[800px]/goods:table-header-group">
-                                    <tr>
-                                        <th className={cell}>Item</th>
-                                        <th className={cell}>Status</th>
-                                        <th className={`${cell} text-right`}>On hand / Reserved / Available</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="block @min-[800px]/goods:table-row-group">
-                                    {props.records.data.map((item) => (
-                                        <tr key={item.id} className={row}>
-                                            <td className={`${cell} min-w-0`}>
-                                                <Link className="font-medium text-blue-700 hover:underline" href={itemUrl(item.id)}>
-                                                    {item.name}
-                                                </Link>
-                                                <p className="mt-1 text-xs text-muted-foreground">{item.code}</p>
-                                            </td>
-                                            <td className={`${cell} text-right @min-[800px]/goods:text-left`}>
-                                                <DirectoryStatus active={item.is_active} />
-                                            </td>
-                                            <td className={`${cell} col-span-2 text-right font-semibold tabular-nums`}>
-                                                <span className="mr-2 text-xs font-normal text-muted-foreground @min-[800px]/goods:hidden">Remaining stock</span>
-                                                {quantity(item.balance)} {item.base_unit}
-                                                <p className="mt-1 text-xs font-normal text-muted-foreground">
-                                                    Reserved {quantity(item.reserved ?? '0')} {item.base_unit}
-                                                </p>
-                                                <p className="mt-1 text-xs text-[#245e4f]">
-                                                    Available {quantity(item.available ?? item.balance)} {item.base_unit}
-                                                </p>
-                                                <p className="mt-1 text-xs font-normal text-muted-foreground">
-                                                    With staff {quantity(item.with_staff ?? '0')} · Distributed {quantity(item.reported_distributed ?? '0')} · Returned {quantity(item.returned ?? '0')} {item.base_unit}
-                                                </p>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
+                            <ProgramStock items={props.records.data} itemUrl={itemUrl} />
                         )}
                         {props.tab === 'receipts' && (
                             <table className="w-full text-left text-sm">

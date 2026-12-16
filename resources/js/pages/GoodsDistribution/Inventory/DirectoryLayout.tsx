@@ -10,6 +10,7 @@ import '../responsive.css';
 
 export function DirectoryLayout({
     title,
+    subtitle,
     actions,
     children,
     dialogs,
@@ -17,6 +18,7 @@ export function DirectoryLayout({
     rootHref,
 }: {
     title: string;
+    subtitle?: ReactNode;
     actions?: ReactNode;
     children: ReactNode;
     dialogs?: ReactNode;
@@ -53,6 +55,7 @@ export function DirectoryLayout({
                                     </span>
                                 </nav>
                                 <h1 className="text-xl font-semibold [overflow-wrap:anywhere] sm:text-2xl">{title}</h1>
+                                {subtitle}
                             </div>
                             {actions && <div className="flex max-w-full flex-wrap gap-2 [&>*]:max-w-full">{actions}</div>}
                         </header>

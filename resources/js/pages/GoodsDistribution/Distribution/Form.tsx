@@ -3,7 +3,7 @@ import { Input } from '@/components/ui/input';
 import goodsDistribution from '@/routes/goodsDistribution';
 import { Link, router } from '@inertiajs/react';
 import axios from 'axios';
-import { Plus, Save, Search, Send, Trash2 } from 'lucide-react';
+import { Boxes, ClipboardList, Plus, Save, Search, Send, Trash2, UserRound, UserRoundSearch } from 'lucide-react';
 import { useState } from 'react';
 import { Errors, Field, inputClass, useInventoryContext, useInventoryMutation } from '../Inventory/components';
 import { DirectoryLayout } from '../Inventory/DirectoryLayout';
@@ -30,6 +30,7 @@ export default function Form({
     const routes = goodsDistribution.requests;
     const mutation = useInventoryMutation();
     const [recipient, setRecipient] = useState(selectedRecipient);
+    const [changingFiler, setChangingFiler] = useState(false);
     const [search, setSearch] = useState('');
     const [candidates, setCandidates] = useState<Recipient[]>([]);
     const [searching, setSearching] = useState(false);
@@ -51,6 +52,9 @@ export default function Form({
     const enteredLines = lines.filter((line) => line.item || line.quantity.trim());
     const complete = enteredLines.length > 0 && enteredLines.every((line) => line.item && line.quantity.trim());
     const canEditRecipient = permissions.intake;
+    const showSearch = canEditRecipient && (!recipient || changingFiler);
+    const panel = 'rounded-lg border border-[#dfe6e1] bg-white';
+    const heading = 'flex flex-wrap items-center justify-between gap-2 border-b border-[#e8ede9] px-4 py-3 sm:px-5';
     const registry = async () => {
         setSearching(true);
         setLookupError('');
@@ -72,7 +76,7 @@ export default function Form({
             rootHref={routes.index.url({ municipality: slug })}
             title={request?.status === 'draft' ? 'Complete distribution draft' : request ? 'Edit distribution request' : 'New distribution request'}
             actions={
-                <Button variant="outline" asChild>
+                <Button variant="outline" className="shadow-none" asChild>
                     <Link href={request ? routes.show.url({ municipality: slug, requestId: request.id }) : routes.index.url({ municipality: slug })}>
                         Cancel
                     </Link>
@@ -80,75 +84,134 @@ export default function Form({
             }
         >
             <Errors errors={{ ...mutation.errors, ...(lookupError ? { lookup: lookupError } : {}) }} />
-            <CooldownNotice {...cooldown} />
-            <section className="space-y-3 border-b border-[#e8ede9] pb-5">
-                <h2 className="text-base font-semibold">Recipient</h2>
-                {canEditRecipient && (
-                    <form
-                        className="flex flex-wrap gap-2"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            void registry();
-                        }}
-                    >
-                        <Input
-                            aria-label="Search beneficiary registry"
-                            placeholder="Name or beneficiary number"
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            className="w-full sm:w-80"
-                            minLength={2}
-                            required
-                        />
-                        <Button variant="outline" type="submit" disabled={searching}>
-                            <Search className="size-4" />
-                            {searching ? 'Searching' : 'Search registry'}
+            <section className={panel}>
+                <header className={heading}>
+                    <h2 className="flex items-center gap-2 font-semibold">
+                        <UserRound className="size-4 text-[#245e4f]" /> Filer and recipient
+                    </h2>
+                    {canEditRecipient && recipient && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-[#245e4f]"
+                            onClick={() => {
+                                setChangingFiler(!changingFiler);
+                                setLookupError('');
+                                setCandidates([]);
+                                setSearch('');
+                            }}
+                            disabled={searching}
+                        >
+                            <UserRoundSearch /> {changingFiler ? 'Keep current filer' : 'Change filer'}
                         </Button>
-                    </form>
-                )}
-                {canEditRecipient && canRegister && (
-                    <Link
-                        className="inline-flex items-center gap-2 text-sm text-[#245e4f] underline"
-                        href={goodsDistribution.recipients.url({ municipality: slug })}
-                    >
-                        <Plus className="size-4" />
-                        Register a person
-                    </Link>
-                )}
-                {canEditRecipient &&
-                    candidates.map((c) => (
-                        <label key={c.id} className="flex items-start gap-3 border-b border-[#e8ede9] py-3 text-sm">
-                            <input
-                                type="radio"
-                                name="recipient"
-                                checked={recipient?.id === c.id}
-                                onChange={() => {
-                                    setRecipient(c);
-                                    setSubject('');
-                                }}
+                    )}
+                </header>
+                {showSearch && (
+                    <div className="space-y-3 p-4 sm:p-5">
+                        <form
+                            className="flex flex-wrap gap-2"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                void registry();
+                            }}
+                        >
+                            <Input
+                                aria-label="Search beneficiary registry"
+                                placeholder="Name or beneficiary number"
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                className="h-10 w-full sm:w-80"
+                                minLength={2}
+                                required
                             />
-                            <span>
-                                <strong>{c.name}</strong>
-                                <span className="block text-xs text-muted-foreground">
-                                    {c.birth_date} · {c.beneficiary_number} · {c.household_code}
+                            <Button variant="outline" type="submit" disabled={searching}>
+                                <Search className="size-4" />
+                                {searching ? 'Searching' : 'Search registry'}
+                            </Button>
+                        </form>
+                        {canRegister && (
+                            <Link
+                                className="inline-flex items-center gap-2 text-sm text-[#245e4f] underline"
+                                href={goodsDistribution.recipients.url({ municipality: slug })}
+                            >
+                                <Plus className="size-4" />
+                                Register a person
+                            </Link>
+                        )}
+                        {candidates.map((c) => (
+                            <label
+                                key={c.id}
+                                className="flex cursor-pointer items-start gap-3 border-t border-[#e8ede9] py-3 text-sm [overflow-wrap:anywhere] hover:bg-[#fafcfb]"
+                            >
+                                <input
+                                    type="radio"
+                                    name="recipient"
+                                    checked={recipient?.id === c.id}
+                                    onChange={() => {
+                                        setRecipient(c);
+                                        setChangingFiler(false);
+                                        setSubject('');
+                                    }}
+                                />
+                                <span>
+                                    <strong>{c.name}</strong>
+                                    <span className="block text-xs text-muted-foreground">
+                                        {c.birth_date} · {c.beneficiary_number} · {c.household_code}
+                                    </span>
                                 </span>
-                            </span>
-                        </label>
-                    ))}
+                            </label>
+                        ))}
+                    </div>
+                )}
                 {recipient && (
-                    <div className="flex flex-wrap items-center gap-3 text-sm">
-                        <strong>{canEditRecipient ? recipient.name : request?.snapshot.filer.name}</strong>
-                        <span>{canEditRecipient ? recipient.household_code : request?.snapshot.household_code}</span>
-                        <span className={recipient.identity_verified ? 'text-emerald-700' : 'text-amber-700'}>
-                            {recipient.identity_verified ? 'Identity verified' : 'Registry identity pending'}
-                        </span>
+                    <div className="grid items-center gap-4 p-4 text-sm sm:p-5 @min-[680px]/goods:grid-cols-[3fr_2fr]">
+                        <div className="min-w-0 space-y-1.5 [overflow-wrap:anywhere]">
+                            <p className="text-xs text-[#60716a]">Filer</p>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <strong className="text-base font-semibold">
+                                    {canEditRecipient ? recipient.name : request?.snapshot.filer.name}
+                                </strong>
+                                <span
+                                    className={`rounded px-2 py-1 text-xs font-medium ${recipient.identity_verified ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`}
+                                >
+                                    {recipient.identity_verified ? 'Identity verified' : 'Pending verification'}
+                                </span>
+                            </div>
+                            <p className="text-[#53665d]">
+                                Household: {(canEditRecipient ? recipient.household_code : request?.snapshot.household_code) || 'Not recorded'}
+                            </p>
+                        </div>
+                        <Field label="Goods intended for">
+                            <select
+                                className={inputClass}
+                                value={subject}
+                                onChange={(e) => setSubject(e.target.value)}
+                                disabled={!recipient || !canEditRecipient}
+                            >
+                                <option value="">Filer personally</option>
+                                {request?.assisted_household_member_id &&
+                                    !recipient?.roster.some((member) => member.id === request.assisted_household_member_id) && (
+                                        <option value={request.assisted_household_member_id}>{request.snapshot.subject.name}</option>
+                                    )}
+                                {recipient?.roster
+                                    .filter((m) => m.beneficiary_id !== recipient.id)
+                                    .map((m) => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.name}
+                                        </option>
+                                    ))}
+                            </select>
+                        </Field>
                     </div>
                 )}
             </section>
+            <CooldownNotice {...cooldown} />
             <form
-                className="space-y-6"
+                className="space-y-5"
                 onSubmit={async (e) => {
                     e.preventDefault();
+                    if (changingFiler) return;
                     const intent = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value || (draftable ? 'submit' : 'save');
                     const result = await mutation.submit(
                         request ? routes.api.update.url({ requestId: request.id }) : routes.api.store.url(),
@@ -168,61 +231,49 @@ export default function Form({
                     if (result) router.visit(routes.show.url({ municipality: slug, requestId: result.id }));
                 }}
             >
-                <div className="grid gap-4 @min-[800px]/goods:grid-cols-3">
-                    <Field label="Assistance intended for">
-                        <select
-                            className={inputClass}
-                            value={subject}
-                            onChange={(e) => setSubject(e.target.value)}
-                            disabled={!recipient || !canEditRecipient}
-                        >
-                            <option value="">Filer personally</option>
-                            {request?.assisted_household_member_id &&
-                                !recipient?.roster.some((member) => member.id === request.assisted_household_member_id) && (
-                                    <option value={request.assisted_household_member_id}>{request.snapshot.subject.name}</option>
-                                )}
-                            {recipient?.roster
-                                .filter((m) => m.beneficiary_id !== recipient.id)
-                                .map((m) => (
-                                    <option key={m.id} value={m.id}>
-                                        {m.name}
+                <section className={panel}>
+                    <header className={heading}>
+                        <h2 className="flex items-center gap-2 font-semibold">
+                            <ClipboardList className="size-4 text-[#245e4f]" /> Request details
+                        </h2>
+                    </header>
+                    <div className="grid gap-4 p-4 sm:p-5 @min-[560px]/goods:grid-cols-2">
+                        <Field label="Program">
+                            <select
+                                required
+                                className={inputClass}
+                                disabled={!!request}
+                                value={program}
+                                onChange={(e) => {
+                                    setProgram(e.target.value);
+                                    setLines([{ key: crypto.randomUUID(), item: null, quantity: '' }]);
+                                }}
+                            >
+                                <option value="">Select program</option>
+                                {options.programs.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                        {p.name}
                                     </option>
                                 ))}
-                        </select>
-                    </Field>
-                    <Field label="Program">
-                        <select
-                            required
-                            className={inputClass}
-                            disabled={!!request}
-                            value={program}
-                            onChange={(e) => {
-                                setProgram(e.target.value);
-                                setLines([{ key: crypto.randomUUID(), item: null, quantity: '' }]);
-                            }}
-                        >
-                            <option value="">Select program</option>
-                            {options.programs.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                    {p.name}
-                                </option>
-                            ))}
-                        </select>
-                    </Field>
-                    <Field label="Storage location">
-                        <select required className={inputClass} value={location} onChange={(e) => setLocation(e.target.value)}>
-                            <option value="">Select storage</option>
-                            {options.locations.map((l) => (
-                                <option key={l.id} value={l.id}>
-                                    {l.name}
-                                </option>
-                            ))}
-                        </select>
-                    </Field>
-                </div>
-                <section className="space-y-4 border-y border-[#e8ede9] py-5">
-                    <header className="flex items-center justify-between gap-3">
-                        <h2 className="text-base font-semibold">Goods</h2>
+                            </select>
+                        </Field>
+                        <Field label="Storage location">
+                            <select required className={inputClass} value={location} onChange={(e) => setLocation(e.target.value)}>
+                                <option value="">Select storage</option>
+                                {options.locations.map((l) => (
+                                    <option key={l.id} value={l.id}>
+                                        {l.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </Field>
+                    </div>
+                </section>
+                <section className={panel}>
+                    <header className={heading}>
+                        <h2 className="flex items-center gap-2 font-semibold">
+                            <Boxes className="size-4 text-[#245e4f]" /> Requested goods
+                        </h2>
                         <Button
                             type="button"
                             variant="outline"
@@ -233,46 +284,62 @@ export default function Form({
                             Add item
                         </Button>
                     </header>
-                    {lines.map((line, index) => (
-                        <div className="grid grid-cols-[minmax(0,1fr)_44px] items-end gap-3 [&>label:first-child]:col-span-2 @min-[560px]/goods:grid-cols-[minmax(0,1fr)_160px_44px] @min-[560px]/goods:[&>label:first-child]:col-span-1" key={line.key}>
-                            <Field label={`Item ${index + 1}`}>
-                                {program ? (
-                                    <ItemPicker
-                                        value={line.item}
-                                        required={!!line.item || !!line.quantity.trim()}
-                                        programId={program}
-                                        searchUrl={routes.api.items.url()}
-                                        onChange={(item) => setLines(lines.map((l) => (l.key === line.key ? { ...l, item } : l)))}
-                                    />
-                                ) : (
-                                    <Input disabled placeholder="Select program first" />
-                                )}
-                            </Field>
-                            <Field label={`Quantity (${line.item?.base_unit ?? 'unit'})`}>
-                                <Input
-                                    required={!!line.item}
-                                    inputMode="decimal"
-                                    value={line.quantity}
-                                    onChange={(e) => setLines(lines.map((l) => (l.key === line.key ? { ...l, quantity: e.target.value } : l)))}
-                                />
-                            </Field>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                title="Remove item"
-                                aria-label="Remove item"
-                                onClick={() => setLines(lines.filter((l) => l.key !== line.key))}
+                    <div className="divide-y divide-[#e8ede9] px-4 sm:px-5">
+                        {lines.length === 0 && <p className="py-5 text-sm text-[#60716a]">No items added.</p>}
+                        {lines.map((line, index) => (
+                            <div
+                                className="grid grid-cols-[minmax(0,1fr)_44px] items-start gap-3 py-4 @min-[560px]/goods:grid-cols-[minmax(0,1fr)_160px_44px] [&>label:first-child]:col-span-2 @min-[560px]/goods:[&>label:first-child]:col-span-1"
+                                key={line.key}
                             >
-                                <Trash2 className="size-4" />
-                            </Button>
-                        </div>
-                    ))}
+                                <Field label={`Item ${index + 1}`}>
+                                    {program ? (
+                                        <ItemPicker
+                                            value={line.item}
+                                            required={!!line.item || !!line.quantity.trim()}
+                                            programId={program}
+                                            searchUrl={routes.api.items.url()}
+                                            onChange={(item) => setLines(lines.map((l) => (l.key === line.key ? { ...l, item } : l)))}
+                                        />
+                                    ) : (
+                                        <Input disabled placeholder="Select program first" />
+                                    )}
+                                </Field>
+                                <Field label={line.item ? `Quantity (${line.item.base_unit})` : 'Quantity'}>
+                                    <Input
+                                        required={!!line.item}
+                                        inputMode="decimal"
+                                        disabled={!program}
+                                        className="h-10 shadow-none"
+                                        value={line.quantity}
+                                        onChange={(e) => setLines(lines.map((l) => (l.key === line.key ? { ...l, quantity: e.target.value } : l)))}
+                                    />
+                                </Field>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="mt-5 h-10 text-[#60716a] hover:bg-red-50 hover:text-red-700"
+                                    title="Remove item"
+                                    aria-label="Remove item"
+                                    onClick={() => setLines(lines.filter((l) => l.key !== line.key))}
+                                >
+                                    <Trash2 className="size-4" />
+                                </Button>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="border-t border-[#e8ede9] p-4 sm:px-5">
+                        <Field label="Notes (optional)">
+                            <textarea
+                                className={`${inputClass} h-24 py-2`}
+                                value={notes}
+                                maxLength={2000}
+                                onChange={(e) => setNotes(e.target.value)}
+                            />
+                        </Field>
+                    </div>
                 </section>
-                <Field label="Notes">
-                    <textarea className={`${inputClass} h-24 py-2`} value={notes} maxLength={2000} onChange={(e) => setNotes(e.target.value)} />
-                </Field>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:justify-end [&_button]:shadow-none">
                     {draftable && (
                         <Button
                             type="submit"
@@ -280,7 +347,7 @@ export default function Form({
                             value="draft"
                             formNoValidate
                             variant="outline"
-                            disabled={mutation.busy || !recipient || !program || !location}
+                            disabled={mutation.busy || changingFiler || !recipient || !program || !location}
                         >
                             <Save className="size-4" />
                             Save as draft
@@ -290,8 +357,8 @@ export default function Form({
                         type="submit"
                         name="intent"
                         value={draftable ? 'submit' : 'save'}
-                        disabled={mutation.busy || !recipient || !program || !location || !complete}
-                        className="bg-[#245e4f] text-white shadow-none"
+                        disabled={mutation.busy || changingFiler || !recipient || !program || !location || !complete}
+                        className="bg-[#245e4f] text-white shadow-none hover:bg-[#194c3e]"
                     >
                         {draftable ? <Send className="size-4" /> : <Save className="size-4" />}
                         {mutation.busy ? 'Saving' : draftable ? 'Submit for review' : 'Save request'}

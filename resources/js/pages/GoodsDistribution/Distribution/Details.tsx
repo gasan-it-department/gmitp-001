@@ -1,12 +1,26 @@
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { GoodsDialogContent as DialogContent } from '../GoodsDialog';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import goodsDistribution from '@/routes/goodsDistribution';
 import { Link, router } from '@inertiajs/react';
-import { Check, ChevronRight, ClipboardCheck, HandHeart, Pencil, RefreshCw, RotateCcw, Send, X } from 'lucide-react';
+import {
+    Boxes,
+    Check,
+    ChevronRight,
+    ClipboardCheck,
+    Files,
+    HandHeart,
+    History as HistoryIcon,
+    Pencil,
+    RefreshCw,
+    RotateCcw,
+    Send,
+    Users,
+    X,
+} from 'lucide-react';
 import { useState } from 'react';
+import { GoodsDialogContent as DialogContent } from '../GoodsDialog';
 import { Errors, Field, inputClass, quantity, StateBadge, useInventoryContext, useInventoryMutation } from '../Inventory/components';
 import { DirectoryLayout, DirectoryPanel } from '../Inventory/DirectoryLayout';
 import { RequestPersonLink } from '../RecipientProfileLinks';
@@ -133,7 +147,7 @@ export default function Details({
             rootHref={routes.index.url({ municipality: slug })}
             title={r.reference}
             actions={
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 [&>*]:shadow-none [&>*]:max-sm:grow">
                     {((permissions.intake && ['draft', 'pending', 'returned'].includes(r.status)) ||
                         (permissions.process && r.status === 'draft')) && (
                         <Button variant="outline" asChild>
@@ -145,7 +159,7 @@ export default function Details({
                     )}
                     {r.status === 'draft' && (permissions.intake || permissions.process) && (
                         <Button
-                            variant="outline"
+                            className="bg-[#245e4f] text-white hover:bg-[#194c3e]"
                             disabled={!r.lines.length || r.lines.some((line) => line.quantity === null)}
                             onClick={() => open('submit')}
                         >
@@ -154,19 +168,19 @@ export default function Details({
                         </Button>
                     )}
                     {permissions.process && r.status === 'pending' && (
-                        <Button variant="outline" onClick={() => open('review')}>
+                        <Button className="bg-[#245e4f] text-white hover:bg-[#194c3e]" onClick={() => open('review')}>
                             <ClipboardCheck className="size-4" />
                             Start review
                         </Button>
                     )}
                     {permissions.intake && r.status === 'returned' && (
-                        <Button variant="outline" onClick={() => open('resubmit')}>
+                        <Button className="bg-[#245e4f] text-white hover:bg-[#194c3e]" onClick={() => open('resubmit')}>
                             <Send className="size-4" />
                             Resubmit
                         </Button>
                     )}
                     {permissions.decide && r.status === 'under_review' && (
-                        <Button onClick={() => open('approve')} className="bg-[#245e4f] text-white">
+                        <Button onClick={() => open('approve')} className="bg-[#245e4f] text-white hover:bg-[#194c3e]">
                             <Check className="size-4" />
                             Approve
                         </Button>
@@ -178,13 +192,13 @@ export default function Details({
                         </Button>
                     )}
                     {permissions.decide && !['released', 'cancelled'].includes(r.status) && (
-                        <Button variant="outline" onClick={() => open('cancel')}>
+                        <Button variant="outline" className="text-red-700 hover:bg-red-50 hover:text-red-800" onClick={() => open('cancel')}>
                             <X className="size-4" />
                             Cancel request
                         </Button>
                     )}
                     {permissions.release && r.status === 'approved' && (
-                        <Button onClick={() => open('release')} className="bg-[#245e4f] text-white">
+                        <Button onClick={() => open('release')} className="bg-[#245e4f] text-white hover:bg-[#194c3e]">
                             <HandHeart className="size-4" />
                             Record handover
                         </Button>
@@ -202,30 +216,46 @@ export default function Details({
                     Back to goods profile
                 </Link>
             )}
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-                <StateBadge value={r.status.replaceAll('_', ' ')} />
-                <span>{r.program_name}</span>
-                <span className="text-muted-foreground">{r.storage_name}</span>
-            </div>
-            <dl className="grid gap-4 border-y border-[#e8ede9] py-4 text-sm sm:grid-cols-3">
-                <div>
-                    <dt className="text-muted-foreground">Recipient</dt>
-                    <dd className="font-medium break-words">
-                        <RequestPersonLink slug={slug} request={r} role="recipient" />
-                    </dd>
-                </div>
-                <div>
-                    <dt className="text-muted-foreground">Filer</dt>
-                    <dd className="break-words">
-                        <RequestPersonLink slug={slug} request={r} role="filer" />
-                    </dd>
-                </div>
-                <div>
-                    <dt className="text-muted-foreground">Household</dt>
-                    <dd>{r.snapshot.household_code}</dd>
-                </div>
-            </dl>
-            {r.transition_reason && <p className="text-sm text-amber-800">{r.transition_reason}</p>}
+            <section className="rounded-lg border border-[#dfe6e1] bg-white text-sm [overflow-wrap:anywhere]">
+                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e8ede9] px-4 py-3 sm:px-5">
+                    <h2 className="flex items-center gap-2 text-base font-semibold">
+                        <ClipboardCheck className="size-4 text-[#245e4f]" /> Request summary
+                    </h2>
+                    <StateBadge value={r.status.replaceAll('_', ' ')} />
+                </header>
+                <dl className="grid gap-4 p-4 sm:p-5 @min-[480px]/goods:grid-cols-2 @min-[900px]/goods:grid-cols-5 [&_dt]:mb-1 [&_dt]:text-xs [&_dt]:text-[#60716a]">
+                    <div>
+                        <dt className="text-muted-foreground">Recipient</dt>
+                        <dd className="font-medium break-words">
+                            <RequestPersonLink slug={slug} request={r} role="recipient" />
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-muted-foreground">Filer</dt>
+                        <dd className="break-words">
+                            <RequestPersonLink slug={slug} request={r} role="filer" />
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-muted-foreground">Household</dt>
+                        <dd>{r.snapshot.household_code}</dd>
+                    </div>
+                    <div>
+                        <dt>Program</dt>
+                        <dd>{r.program_name}</dd>
+                    </div>
+                    <div>
+                        <dt>Storage location</dt>
+                        <dd>{r.storage_name}</dd>
+                    </div>
+                </dl>
+                {r.transition_reason && (
+                    <p className="rounded-b-lg border-t border-amber-200 bg-amber-50 px-4 py-3 whitespace-pre-wrap text-amber-900">
+                        <strong>Reason: </strong>
+                        {r.transition_reason}
+                    </p>
+                )}
+            </section>
             <CooldownNotice {...cooldown} />
             {r.status === 'released' && (
                 <p className="text-xs text-muted-foreground">
@@ -237,7 +267,13 @@ export default function Details({
                 </p>
             )}
             {previousDistributions.length > 0 && (
-                <DirectoryPanel label="Previous household distributions" countLabel={`${previousDistributions.length} recent records`} toolbar={null}>
+                <details className="group rounded-lg border border-[#dfe6e1] bg-white text-sm">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-medium sm:px-5">
+                        <HistoryIcon className="size-4 shrink-0 text-[#245e4f]" />
+                        Previous household distributions
+                        <span className="rounded bg-[#eaf1ed] px-2 py-0.5 text-xs text-[#245e4f]">{previousDistributions.length} recent</span>
+                        <ChevronRight className="ml-auto size-4 shrink-0 group-open:rotate-90" />
+                    </summary>
                     <ul className="divide-y divide-[#e8ede9] border-t border-[#e8ede9]">
                         {previousDistributions.map((p) => (
                             <li key={p.id}>
@@ -276,7 +312,7 @@ export default function Details({
                             </li>
                         ))}
                     </ul>
-                </DirectoryPanel>
+                </details>
             )}
             <Tabs
                 value={tab}
@@ -284,10 +320,24 @@ export default function Details({
                     router.get(routes.show.url({ municipality: slug, requestId: r.id }), { ...profileContext, tab: value }, { preserveScroll: true })
                 }
             >
-                <TabsList className="max-w-full bg-[#eaf1ed]">
-                    {['goods', 'household', 'documents', 'history'].map((t) => (
-                        <TabsTrigger className="capitalize" key={t} value={t}>
-                            {t}
+                <TabsList
+                    aria-label="Request sections"
+                    className="grid h-auto w-full grid-cols-2 gap-1 border border-[#dfe6e1] bg-white p-1 @min-[540px]/goods:grid-cols-4"
+                >
+                    {(
+                        [
+                            ['goods', Boxes],
+                            ['household', Users],
+                            ['documents', Files],
+                            ['history', HistoryIcon],
+                        ] as const
+                    ).map(([value, Icon]) => (
+                        <TabsTrigger
+                            className="h-11 gap-2 text-[#475952] capitalize hover:bg-[#eff5f2] data-[state=active]:bg-[#245e4f] data-[state=active]:text-white data-[state=active]:shadow-none"
+                            key={value}
+                            value={value}
+                        >
+                            <Icon aria-hidden="true" /> {value}
                         </TabsTrigger>
                     ))}
                 </TabsList>
@@ -295,18 +345,26 @@ export default function Details({
             {tab === 'goods' && (
                 <>
                     <DirectoryPanel
-                        label={r.status === 'draft' ? 'Draft goods' : 'Approved / requested goods'}
-                        countLabel={`${r.lines.length} items`}
+                        label={
+                            r.status === 'draft'
+                                ? 'Draft goods'
+                                : r.status === 'released'
+                                  ? 'Goods handed over'
+                                  : r.status === 'approved'
+                                    ? 'Approved goods'
+                                    : 'Requested goods'
+                        }
+                        countLabel={`${r.lines.length} ${r.lines.length === 1 ? 'item' : 'items'}`}
                         toolbar={null}
                     >
                         <div className="divide-y divide-[#e8ede9]">
                             {r.lines.map((l) => (
                                 <div key={l.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-sm">
-                                    <span className="min-w-0 break-words">
+                                    <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
                                         {l.item_name_snapshot}
                                         <span className="mt-1 block text-xs text-muted-foreground">{l.item_code_snapshot}</span>
                                     </span>
-                                    <strong className="shrink-0 tabular-nums">
+                                    <strong className="shrink-0 text-[#245e4f] tabular-nums">
                                         {l.quantity === null ? 'Quantity not set' : `${quantity(l.quantity)} ${l.base_unit}`}
                                     </strong>
                                 </div>
@@ -318,7 +376,10 @@ export default function Details({
                         <DirectoryPanel label="Stock allocations" countLabel={`${r.allocations.length} entries`} toolbar={null}>
                             <div className="divide-y divide-[#e8ede9]">
                                 {r.allocations.map((a) => (
-                                    <div className="grid gap-2 px-5 py-4 text-sm sm:grid-cols-3" key={a.id}>
+                                    <div
+                                        className="grid items-center gap-2 px-5 py-4 text-sm [overflow-wrap:anywhere] @min-[560px]/goods:grid-cols-[2fr_1fr_1fr]"
+                                        key={a.id}
+                                    >
                                         <span>
                                             {a.item_name}
                                             <span className="block text-xs text-muted-foreground">
@@ -337,7 +398,7 @@ export default function Details({
                         </DirectoryPanel>
                     )}
                     {r.status === 'released' && (
-                        <section className="space-y-2 border-y border-[#e8ede9] py-4 text-sm">
+                        <section className="space-y-2 rounded-lg border border-[#dfe6e1] bg-white p-5 text-sm [overflow-wrap:anywhere]">
                             <h2 className="font-semibold">Handover</h2>
                             <p>
                                 {r.collector_name} · {r.collector_type}
@@ -353,7 +414,12 @@ export default function Details({
                             {r.release_notes && <p>{r.release_notes}</p>}
                         </section>
                     )}
-                    {r.notes && <p className="text-sm text-muted-foreground">{r.notes}</p>}
+                    {r.notes && (
+                        <section className="rounded-lg border border-[#dfe6e1] bg-white p-5 text-sm">
+                            <h2 className="mb-2 font-semibold">Request notes</h2>
+                            <p className="[overflow-wrap:anywhere] whitespace-pre-wrap">{r.notes}</p>
+                        </section>
+                    )}
                 </>
             )}
             {tab === 'household' && (
@@ -403,7 +469,8 @@ export default function Details({
             )}
             {tab === 'documents' && <DocumentChecklist request={r} permissions={permissions} update={requirementsUpdate} />}
             {tab === 'history' && (
-                <section className="divide-y divide-[#e8ede9]">
+                <section className="divide-y divide-[#e8ede9] rounded-lg border border-[#dfe6e1] bg-white px-5 [overflow-wrap:anywhere]">
+                    <h2 className="py-4 font-semibold">Request history</h2>
                     {history.data.map((h) => (
                         <article className="py-4 text-sm" key={h.id}>
                             <h2 className="font-medium">{h.description}</h2>
@@ -418,7 +485,7 @@ export default function Details({
                             )}
                         </article>
                     ))}
-                    <div className="flex gap-3 py-4">
+                    <div className="flex gap-3 py-4 text-sm font-medium text-[#245e4f] empty:hidden">
                         {history.previous && <Link href={history.previous + '&tab=history'}>Previous</Link>}
                         {history.next && <Link href={history.next + '&tab=history'}>Next</Link>}
                     </div>
