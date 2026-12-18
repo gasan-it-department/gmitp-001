@@ -2,19 +2,17 @@
 
 namespace App\Core\GoodsDistribution\Services;
 
-use App\Core\GoodsDistribution\Enums\AllocationStatus;
 use App\Core\GoodsDistribution\Enums\MovementType;
-use App\Core\GoodsDistribution\Models\DistributionStockAllocation;
 use App\Core\GoodsDistribution\Models\StockMovement;
 use App\Core\GoodsDistribution\Models\StockReceipt;
 use App\Core\GoodsDistribution\Models\StockReceiptLine;
 use App\Core\Municipality\Models\Municipality;
 use App\Core\Users\Models\User;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Database\Query\Builder;
 use Brick\Math\BigDecimal;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class StockLedgerService
 {
@@ -64,6 +62,13 @@ final class StockLedgerService
                 ->where('status', 'reserved')->select('stock_receipt_line_id', 'quantity'));
         }
 
+        if (Schema::hasTable('gd_disposal_lines')) {
+            $rows->unionAll(DB::table('gd_disposal_lines as dl')->join('gd_disposals as d', 'd.id', '=', 'dl.disposal_id')
+                ->where('dl.municipal_id', $municipalId)->where('d.municipal_id', $municipalId)
+                ->whereIn('d.status', \App\Core\GoodsDistribution\Enums\DisposalStatus::HELD)
+                ->where('dl.is_active', true)->select('dl.stock_receipt_line_id', 'dl.quantity'));
+        }
+
         return DB::query()->fromSub($rows, 'reservation_rows')->select('stock_receipt_line_id')
             ->selectRaw('SUM(quantity) as quantity')->groupBy('stock_receipt_line_id');
     }
@@ -105,6 +110,7 @@ final class StockLedgerService
     public function audit(Model $record, string $actorId, string $message, array $before = [], array $after = []): void
     {
         $log = match (true) {
+            $record instanceof \App\Core\GoodsDistribution\Models\Disposal => 'goods-disposal',
             $record instanceof \App\Core\GoodsDistribution\Models\BulkDispatch => 'goods-bulk-dispatch',
             $record instanceof \App\Core\GoodsDistribution\Models\DistributionRequest => 'goods-distribution',
             default => 'goods-inventory',

@@ -105,7 +105,7 @@ export interface Receipt extends ReceiptSummary {
     storage_location_id: string;
     source_name: string;
     location_name: string;
-    received_on: string;
+    received_on: string | null;
     reference: string | null;
     notes: string | null;
     posted_at: string | null;

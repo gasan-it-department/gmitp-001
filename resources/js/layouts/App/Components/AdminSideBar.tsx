@@ -1,3 +1,5 @@
+import { PackageMinus } from 'lucide-react';
+import executive from '@/routes/executive';
 import ShowGoodsRecipientsController from '@/actions/App/External/Web/Controllers/GoodsDistribution/ShowGoodsRecipientsController';
 import Houses from '@/components/icons/Houses';
 import { Button } from '@/components/ui/button';
@@ -95,6 +97,8 @@ export function AdminSidebar({ ...props }: React.ComponentProps<typeof Sidebar>)
             if (path.startsWith(`${recipientsUrl}/recipients/`) || path.startsWith(`${recipientsUrl}/household-members/`)) {
                 return linkUrl === goodsDistribution.requests.index.url({ municipality: currentMunicipality.slug });
             }
+            const disposalUrl = goodsDistribution.disposals.index.url({ municipality: currentMunicipality.slug });
+            if (path === disposalUrl || path.startsWith(`${disposalUrl}/`)) return linkUrl === disposalUrl;
             const bulkUrl = goodsDistribution.bulk.index.url({ municipality: currentMunicipality.slug });
             if (path === bulkUrl || path.startsWith(`${bulkUrl}/`)) return linkUrl === bulkUrl;
             const programsUrl = goodsDistribution.inventory.programs.url({ municipality: currentMunicipality.slug });
@@ -174,6 +178,18 @@ export function AdminSidebar({ ...props }: React.ComponentProps<typeof Sidebar>)
             ],
         },
         {
+            title: 'EXECUTIVE DASHBOARD',
+            icon: ChartNoAxesCombined,
+            items: [
+                {
+                    title: 'Goods Distribution',
+                    url: executive.goods.url({ municipality: currentMunicipality.slug }),
+                    icon: ChartNoAxesCombined,
+                    permission: 'executive.goods_distribution.view',
+                },
+            ],
+        },
+        {
             title: 'GOODS DISTRIBUTION',
             icon: Package,
             items: [
@@ -200,6 +216,12 @@ export function AdminSidebar({ ...props }: React.ComponentProps<typeof Sidebar>)
                     url: goodsDistribution.inventory.receipts.index.url({ municipality: currentMunicipality.slug }),
                     icon: ReceiptText,
                     permission: 'goods_distribution.inventory.view',
+                },
+                {
+                    title: 'Disposals',
+                    url: goodsDistribution.disposals.index.url({ municipality: currentMunicipality.slug }),
+                    icon: PackageMinus,
+                    permission: 'goods_distribution.disposals.view',
                 },
                 {
                     title: 'Items',

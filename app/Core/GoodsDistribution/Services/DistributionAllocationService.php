@@ -28,7 +28,7 @@ final class DistributionAllocationService
             ->whereHas('receipt', fn ($q) => $q->where('status', 'posted')->where('storage_location_id', $request->storage_location_id))
             ->pluck('id')->all();
         $batches = $this->lockBatches($request->municipal_id, $candidateIds)
-            ->sortBy(fn ($batch) => ($batch->expires_on?->toDateString() ?? '9999-12-31').'|'.$batch->receipt->received_on->toDateString().'|'.$batch->id);
+            ->sortBy(fn ($batch) => ($batch->expires_on?->toDateString() ?? '9999-12-31').'|'.$batch->receipt->effectiveReceiptDate().'|'.$batch->id);
         DistributionStockAllocation::query()->where('municipal_id', $request->municipal_id)->whereIn('stock_receipt_line_id', $candidateIds)->orderBy('id')->lockForUpdate()->get();
         foreach ($request->lines as $line) {
             if ($line->quantity === null) {
@@ -98,7 +98,7 @@ final class DistributionAllocationService
                 || $allocation->approval_revision !== $request->approval_revision
                 || $batch->receipt->storage_location_id !== $request->storage_location_id
                 || ($batch->expires_on && $batch->expires_on->toDateString() < $date)
-                || $batch->receipt->received_on->toDateString() > $date
+                || $batch->receipt->effectiveReceiptDate() > $date
                 || $this->ledger->balance($batch) < $this->ledger->reserved($batch)) {
                 throw new \DomainException('A reserved batch is unavailable or expired. Return this request and approve valid stock again.');
             }

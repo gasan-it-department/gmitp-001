@@ -1,26 +1,51 @@
 <?php
 
 use App\External\Api\Controllers\GoodsDistribution\BeginGoodsRegistrationController;
+use App\External\Api\Controllers\GoodsDistribution\BulkAdditionalIssueController;
+use App\External\Api\Controllers\GoodsDistribution\BulkDispatchController;
+use App\External\Api\Controllers\GoodsDistribution\BulkDispatchRecipientController;
 use App\External\Api\Controllers\GoodsDistribution\CheckGoodsRecipientController;
 use App\External\Api\Controllers\GoodsDistribution\CooldownContextController;
+use App\External\Api\Controllers\GoodsDistribution\DisposalController;
 use App\External\Api\Controllers\GoodsDistribution\DistributionRequestController;
 use App\External\Api\Controllers\GoodsDistribution\InventoryCommandController;
 use App\External\Api\Controllers\GoodsDistribution\ItemLookupController;
 use App\External\Api\Controllers\GoodsDistribution\ProgramItemController;
 use App\External\Api\Controllers\GoodsDistribution\SearchRegistrationHouseholdsController;
 use App\External\Api\Controllers\GoodsDistribution\StoreGoodsRecipientController;
+use App\External\Web\Controllers\GoodsDistribution\DownloadBulkDispatchEvidenceController;
 use App\External\Web\Controllers\GoodsDistribution\DownloadDistributionDocumentController;
+use App\External\Web\Controllers\GoodsDistribution\ShowBulkDispatchesController;
+use App\External\Web\Controllers\GoodsDistribution\ShowDisposalsController;
 use App\External\Web\Controllers\GoodsDistribution\ShowDistributionRequestsController;
 use App\External\Web\Controllers\GoodsDistribution\ShowGoodsInventoryController;
 use App\External\Web\Controllers\GoodsDistribution\ShowGoodsRecipientProfileController;
 use App\External\Web\Controllers\GoodsDistribution\ShowGoodsRecipientsController;
 use App\External\Web\Controllers\GoodsDistribution\ShowGoodsRegistrationController;
 use Illuminate\Support\Facades\Route;
-use App\External\Api\Controllers\GoodsDistribution\BulkDispatchController;
-use App\External\Api\Controllers\GoodsDistribution\BulkDispatchRecipientController;
-use App\External\Api\Controllers\GoodsDistribution\BulkAdditionalIssueController;
-use App\External\Web\Controllers\GoodsDistribution\ShowBulkDispatchesController;
-use App\External\Web\Controllers\GoodsDistribution\DownloadBulkDispatchEvidenceController;
+
+Route::middleware(['auth', 'municipalityContext', 'admin', 'permission:goods_distribution.access', 'permission:goods_distribution.disposals.view'])
+    ->name('goodsDistribution.disposals.')->group(function () {
+        Route::prefix('{municipality}/goods-distribution/disposals')->group(function () {
+            Route::get('/', ShowDisposalsController::class)->defaults('screen', 'list')->name('index');
+            Route::get('/create', ShowDisposalsController::class)->defaults('screen', 'create')->middleware('permission:goods_distribution.disposals.prepare')->name('create');
+            Route::get('/{disposalId}', ShowDisposalsController::class)->whereUlid('disposalId')->defaults('screen', 'show')->name('show');
+            Route::get('/{disposalId}/edit', ShowDisposalsController::class)->whereUlid('disposalId')->defaults('screen', 'edit')->middleware('permission:goods_distribution.disposals.prepare')->name('edit');
+            Route::get('/{disposalId}/attachments/{mediaId}', ShowDisposalsController::class)->whereUlid('disposalId')->whereNumber('mediaId')->defaults('screen', 'attachment')->name('attachment');
+        });
+        Route::prefix('api/goods-distribution/disposals')->name('api.')->group(function () {
+            Route::get('/batches', DisposalController::class)->defaults('command', 'batches')->middleware('permission:goods_distribution.disposals.prepare')->name('batches');
+            Route::post('/', DisposalController::class)->defaults('command', 'create')->middleware('permission:goods_distribution.disposals.prepare')->name('store');
+            Route::post('/programs/{programId}', DisposalController::class)->whereUlid('programId')->defaults('command', 'create')->middleware('permission:goods_distribution.disposals.prepare')->name('programStore');
+            Route::patch('/{disposalId}', DisposalController::class)->whereUlid('disposalId')->defaults('command', 'update')->middleware('permission:goods_distribution.disposals.prepare')->name('update');
+            Route::post('/{disposalId}/submit', DisposalController::class)->whereUlid('disposalId')->defaults('command', 'submit')->middleware('permission:goods_distribution.disposals.prepare')->name('submit');
+            Route::post('/{disposalId}/approve', DisposalController::class)->whereUlid('disposalId')->defaults('command', 'approve')->middleware('permission:goods_distribution.disposals.approve')->name('approve');
+            Route::post('/{disposalId}/return', DisposalController::class)->whereUlid('disposalId')->defaults('command', 'return')->middleware('permission:goods_distribution.disposals.approve')->name('sendBack');
+            Route::post('/{disposalId}/cancel', DisposalController::class)->whereUlid('disposalId')->defaults('command', 'cancel')->middleware('permission:goods_distribution.disposals.prepare|goods_distribution.disposals.approve')->name('cancel');
+            Route::post('/{disposalId}/dispose', DisposalController::class)->whereUlid('disposalId')->defaults('command', 'dispose')->middleware('permission:goods_distribution.disposals.dispose')->name('dispose');
+            Route::post('/{disposalId}/attachments', DisposalController::class)->whereUlid('disposalId')->defaults('command', 'attachment')->middleware('permission:goods_distribution.disposals.prepare|goods_distribution.disposals.dispose')->name('attachments');
+        });
+    });
 
 Route::middleware(['auth', 'municipalityContext', 'admin', 'permission:goods_distribution.access', 'permission:goods_distribution.bulk_dispatches.view'])
     ->name('goodsDistribution.bulk.')->group(function () {
@@ -150,6 +175,7 @@ Route::middleware(['auth', 'municipalityContext', 'admin', 'permission:goods_dis
                 Route::patch('/stock-receipts/{receiptId}', [InventoryCommandController::class, 'saveReceipt'])->name('receipts.update');
                 Route::post('/stock-receipts/{receiptId}/post', [InventoryCommandController::class, 'postReceipt'])->name('receipts.post');
             });
+            Route::patch('/stock-receipts/{receiptId}/received-date', [InventoryCommandController::class, 'updateDate'])->whereUlid('receiptId')->middleware('permission:goods_distribution.inventory.manage|goods_distribution.inventory.adjust')->name('receipts.date');
             Route::post('/stock-receipts/{receiptId}/void', [InventoryCommandController::class, 'voidReceipt'])->middleware('permission:goods_distribution.inventory.manage|goods_distribution.inventory.adjust')->name('receipts.void');
             Route::post('/stock-batches/{lineId}/adjustments', [InventoryCommandController::class, 'adjust'])->middleware('permission:goods_distribution.inventory.adjust')->name('adjustments.store');
             Route::post('/stock-movements/{movementId}/reverse', [InventoryCommandController::class, 'reverse'])->middleware('permission:goods_distribution.inventory.adjust')->name('adjustments.reverse');

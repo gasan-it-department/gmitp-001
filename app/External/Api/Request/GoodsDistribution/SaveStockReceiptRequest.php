@@ -19,7 +19,7 @@ final class SaveStockReceiptRequest extends FormRequest
 
         return [
             'kind' => ['required', Rule::enum(ReceiptKind::class)], 'stock_source_id' => ['required', 'ulid'], 'storage_location_id' => ['required', 'ulid'],
-            'received_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'], 'reference' => ['nullable', 'string', 'max:150'],
+            'received_on' => ['required_if:kind,opening', 'nullable', 'date_format:Y-m-d', 'before_or_equal:today'], 'reference' => ['nullable', 'string', 'max:150'],
             'notes' => ['nullable', 'string', 'max:2000'], 'draft_fingerprint' => [$this->route('receiptId') ? 'required' : 'nullable', 'string', 'size:64'],
             'lines' => ['required', 'array', 'min:1', 'max:100'], 'lines.*.item_id' => ['required', 'ulid'], 'lines.*.program_id' => ['nullable', 'ulid'],
             'lines.*.quantity' => $quantity, 'lines.*.package_type' => ['nullable', 'in:sack,pack,box'],

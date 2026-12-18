@@ -53,7 +53,7 @@ export default function ReceiptForm({
         kind: receipt?.kind ?? 'receipt',
         stock_source_id: receipt?.stock_source_id ?? '',
         storage_location_id: receipt?.storage_location_id ?? '',
-        received_on: receipt?.received_on ?? today,
+        received_on: receipt?.received_on ?? '',
         reference: receipt?.reference ?? '',
         notes: receipt?.notes ?? '',
         draft_fingerprint: receipt?.draft_fingerprint ?? '',
@@ -180,10 +180,10 @@ export default function ReceiptForm({
                         </Field>
                         {selectOptions('Source / Donor', 'stock_source_id', options.sources, receipt?.source_name)}
                         {selectOptions('Storage location', 'storage_location_id', options.locations, receipt?.location_name)}
-                        <Field label={form.kind === 'opening' ? 'Stock count date' : 'Received date'}>
+                        <Field label={form.kind === 'opening' ? 'Stock count date' : 'Received date (optional)'}>
                             <Input
                                 type="date"
-                                required
+                                required={form.kind === 'opening'}
                                 max={today}
                                 value={form.received_on}
                                 onChange={(event) => setForm({ ...form, received_on: event.target.value })}

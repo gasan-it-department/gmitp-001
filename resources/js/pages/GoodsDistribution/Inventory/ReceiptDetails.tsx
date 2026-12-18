@@ -24,6 +24,7 @@ export default function ReceiptDetails({ receipt, canManage, canAdjust, program,
     const { slug } = useInventoryContext();
     const mutation = useInventoryMutation();
     const [command, setCommand] = useState<'post' | 'void' | null>(null);
+    const [dating, setDating] = useState(false);
     const [reason, setReason] = useState('');
     const args = { municipality: slug, receiptId: receipt.id };
     const programIds = new Set(receipt.lines.map((line) => line.program_id));
@@ -110,6 +111,33 @@ export default function ReceiptDetails({ receipt, canManage, canAdjust, program,
                 <StateBadge value={receipt.status} />
                 {receipt.kind === 'opening' && <StateBadge value="opening stock" />}
             </div>
+            {receipt.kind === 'receipt' && receipt.status === 'posted' && (
+                <section className="space-y-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-3">
+                        {!receipt.received_on && <span className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">Received date pending</span>}
+                        {(receipt.received_on ? canAdjust : canManage) && (
+                            <Button variant="outline" aria-expanded={dating} onClick={() => { mutation.clearErrors(); setDating(!dating); }}>
+                                <Pencil />{dating ? 'Cancel date edit' : receipt.received_on ? 'Correct received date' : 'Confirm received date'}
+                            </Button>
+                        )}
+                    </div>
+                    {dating && (
+                        <form className="space-y-3 rounded-lg border border-[#dfe6e1] bg-white p-4" onSubmit={async e => {
+                            e.preventDefault();
+                            const fields = new FormData(e.currentTarget);
+                            const result = await mutation.submit(goodsDistribution.inventory.api.receipts.date.url({receiptId:receipt.id}), {
+                                received_on: fields.get('received_on'), previous_date: receipt.received_on, reason: fields.get('reason'),
+                            }, 'patch');
+                            if(result){ setDating(false); router.reload(); }
+                        }}>
+                            <Errors errors={mutation.errors}/>
+                            <Field label="Confirmed received date"><input type="date" name="received_on" className={inputClass} defaultValue={receipt.received_on ?? ''} required /></Field>
+                            {receipt.received_on && <Field label="Reason for correction"><textarea name="reason" required maxLength={1000} className={inputClass+' h-20 py-2'} /></Field>}
+                            <Button disabled={mutation.busy} className="bg-[#245e4f] text-white">Save date</Button>
+                        </form>
+                    )}
+                </section>
+            )}
             {unavailable && (
                 <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                     An item is unavailable in its program or the shared catalog. Enable the item or edit the draft selection, then refresh and review
@@ -129,7 +157,7 @@ export default function ReceiptDetails({ receipt, canManage, canAdjust, program,
                 {[
                     ['Source / Donor', receipt.source_name],
                     ['Storage', receipt.location_name],
-                    ['Received date', receipt.received_on],
+                    ['Received date', receipt.received_on ?? 'Pending'],
                     ['Reference', receipt.reference],
                     ['Recorded by', receipt.created_by],
                     ['Posted by', receipt.posted_by],

@@ -37,6 +37,8 @@ enum EnumPermissions: string
     case ACTION_CENTER_SETTINGS_MANAGE = 'action_center.settings.manage';
 
     // goods distribution
+    case EXECUTIVE_ACCESS = 'executive.access';
+    case EXECUTIVE_GOODS_VIEW = 'executive.goods_distribution.view';
     case GOODS_DISTRIBUTION_ACCESS = 'goods_distribution.access';
     case GOODS_DISTRIBUTION_INVENTORY_VIEW = 'goods_distribution.inventory.view';
     case GOODS_DISTRIBUTION_INVENTORY_MANAGE = 'goods_distribution.inventory.manage';
@@ -46,6 +48,10 @@ enum EnumPermissions: string
     case GOODS_DISTRIBUTION_REQUESTS_PROCESS = 'goods_distribution.requests.process';
     case GOODS_DISTRIBUTION_REQUESTS_DECIDE = 'goods_distribution.requests.decide';
     case GOODS_DISTRIBUTION_REQUESTS_RELEASE = 'goods_distribution.requests.release';
+    case GOODS_DISTRIBUTION_DISPOSALS_VIEW = 'goods_distribution.disposals.view';
+    case GOODS_DISTRIBUTION_DISPOSALS_PREPARE = 'goods_distribution.disposals.prepare';
+    case GOODS_DISTRIBUTION_DISPOSALS_APPROVE = 'goods_distribution.disposals.approve';
+    case GOODS_DISTRIBUTION_DISPOSALS_DISPOSE = 'goods_distribution.disposals.dispose';
     case GOODS_DISTRIBUTION_BULK_VIEW = 'goods_distribution.bulk_dispatches.view';
     case GOODS_DISTRIBUTION_BULK_PREPARE = 'goods_distribution.bulk_dispatches.prepare';
     case GOODS_DISTRIBUTION_BULK_APPROVE = 'goods_distribution.bulk_dispatches.approve';
@@ -135,6 +141,8 @@ enum EnumPermissions: string
             self::ACTION_CENTER_REQUESTS_CORRECT => 'Action Center - Correct Approved Request Data',
             self::ACTION_CENTER_REPORTS_VIEW => 'Action Center - View Reports',
             self::ACTION_CENTER_SETTINGS_MANAGE => 'Action Center - Manage Assistance Settings',
+            self::EXECUTIVE_ACCESS => 'Executive Dashboard',
+            self::EXECUTIVE_GOODS_VIEW => 'Executive Dashboard - View Goods Distribution',
             self::GOODS_DISTRIBUTION_ACCESS => 'Goods Distribution',
             self::GOODS_DISTRIBUTION_INVENTORY_VIEW => 'Goods Distribution - View Inventory',
             self::GOODS_DISTRIBUTION_INVENTORY_MANAGE => 'Goods Distribution - Manage Setup and Receive Stock',
@@ -144,6 +152,10 @@ enum EnumPermissions: string
             self::GOODS_DISTRIBUTION_REQUESTS_PROCESS => 'Goods Distribution - Review Requests and Documents',
             self::GOODS_DISTRIBUTION_REQUESTS_DECIDE => 'Goods Distribution - Approve, Return Approved, or Cancel Requests',
             self::GOODS_DISTRIBUTION_REQUESTS_RELEASE => 'Goods Distribution - Record Goods Handover',
+            self::GOODS_DISTRIBUTION_DISPOSALS_VIEW => 'Goods Distribution - View disposals',
+            self::GOODS_DISTRIBUTION_DISPOSALS_PREPARE => 'Goods Distribution - Prepare disposals',
+            self::GOODS_DISTRIBUTION_DISPOSALS_APPROVE => 'Goods Distribution - Approve disposals',
+            self::GOODS_DISTRIBUTION_DISPOSALS_DISPOSE => 'Goods Distribution - Confirm physical disposal',
             self::GOODS_DISTRIBUTION_BULK_VIEW => 'Goods Distribution - View Bulk Dispatches',
             self::GOODS_DISTRIBUTION_BULK_PREPARE => 'Goods Distribution - Prepare Bulk Dispatches',
             self::GOODS_DISTRIBUTION_BULK_APPROVE => 'Goods Distribution - Approve Bulk Dispatches',
@@ -200,6 +212,7 @@ enum EnumPermissions: string
             self::ACTION_CENTER_REQUESTS_CORRECT,
             self::ACTION_CENTER_REPORTS_VIEW,
             self::ACTION_CENTER_SETTINGS_MANAGE => EnumPermissionModule::ACTION_CENTER,
+            self::EXECUTIVE_ACCESS, self::EXECUTIVE_GOODS_VIEW => EnumPermissionModule::EXECUTIVE,
             self::GOODS_DISTRIBUTION_ACCESS,
             self::GOODS_DISTRIBUTION_INVENTORY_VIEW,
             self::GOODS_DISTRIBUTION_INVENTORY_MANAGE,
@@ -209,6 +222,10 @@ enum EnumPermissions: string
             self::GOODS_DISTRIBUTION_REQUESTS_PROCESS,
             self::GOODS_DISTRIBUTION_REQUESTS_DECIDE,
             self::GOODS_DISTRIBUTION_REQUESTS_RELEASE,
+            self::GOODS_DISTRIBUTION_DISPOSALS_VIEW,
+            self::GOODS_DISTRIBUTION_DISPOSALS_PREPARE,
+            self::GOODS_DISTRIBUTION_DISPOSALS_APPROVE,
+            self::GOODS_DISTRIBUTION_DISPOSALS_DISPOSE,
             self::GOODS_DISTRIBUTION_BULK_VIEW,
             self::GOODS_DISTRIBUTION_BULK_PREPARE,
             self::GOODS_DISTRIBUTION_BULK_APPROVE,
@@ -260,6 +277,7 @@ enum EnumPermissions: string
     public function dependencies(): array
     {
         return match ($this) {
+            self::EXECUTIVE_GOODS_VIEW => [self::EXECUTIVE_ACCESS->value],
             self::CEMETERY_MAPS_MANAGE => [self::CEMETERY_ACCESS->value],
             self::FACILITY_VIEW => [self::FACILITY_ACCESS->value],
             self::FACILITY_MANAGE, self::FACILITY_PUBLISH, self::FACILITY_DELETE => [self::FACILITY_ACCESS->value, self::FACILITY_VIEW->value],
@@ -267,6 +285,10 @@ enum EnumPermissions: string
             self::ESTABLISHMENT_MANAGE, self::ESTABLISHMENT_PUBLISH, self::ESTABLISHMENT_DELETE => [self::ESTABLISHMENT_ACCESS->value, self::ESTABLISHMENT_VIEW->value],
             self::GOODS_DISTRIBUTION_INVENTORY_VIEW => [self::GOODS_DISTRIBUTION_ACCESS->value],
             self::GOODS_DISTRIBUTION_REQUESTS_VIEW => [self::GOODS_DISTRIBUTION_ACCESS->value],
+            self::GOODS_DISTRIBUTION_DISPOSALS_VIEW => [self::GOODS_DISTRIBUTION_ACCESS->value],
+            self::GOODS_DISTRIBUTION_DISPOSALS_PREPARE,
+            self::GOODS_DISTRIBUTION_DISPOSALS_APPROVE,
+            self::GOODS_DISTRIBUTION_DISPOSALS_DISPOSE => [self::GOODS_DISTRIBUTION_ACCESS->value, self::GOODS_DISTRIBUTION_DISPOSALS_VIEW->value],
             self::GOODS_DISTRIBUTION_BULK_VIEW => [self::GOODS_DISTRIBUTION_ACCESS->value],
             self::GOODS_DISTRIBUTION_BULK_PREPARE,
             self::GOODS_DISTRIBUTION_BULK_APPROVE,

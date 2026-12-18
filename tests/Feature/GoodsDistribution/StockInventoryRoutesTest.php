@@ -87,7 +87,7 @@ it('keeps setup and receiving separate from adjustment permissions', function ()
 
 it('validates complete receipt commands and posts only the reviewed draft', function () {
     goodsInventoryHttp($this, ['goods_distribution.inventory.manage']);
-    $this->postJson('/api/goods-distribution/stock-receipts', [])->assertUnprocessable()->assertJsonValidationErrors(['stock_source_id', 'storage_location_id', 'received_on', 'lines']);
+    $this->postJson('/api/goods-distribution/stock-receipts', [])->assertUnprocessable()->assertJsonValidationErrors(['stock_source_id', 'storage_location_id', 'kind', 'lines']);
     $data = goodsReceiptData($this);
     $data['lines'][0] = ['item_id' => $this->item->id, 'quantity' => '0.0001'];
     $this->postJson('/api/goods-distribution/stock-receipts', $data)->assertUnprocessable()->assertJsonValidationErrors(['lines.0.quantity']);

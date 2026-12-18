@@ -5,6 +5,7 @@ namespace App\Core\Users\Enums;
 enum EnumPermissionModule: string
 {
     case ACTION_CENTER = 'action_center';
+    case EXECUTIVE = 'executive';
     case GOODS_DISTRIBUTION = 'goods_distribution';
     case BULLETIN_BOARD = 'bulletin_board';
     case COMMUNITY_REPORT = 'community_report';
@@ -25,6 +26,7 @@ enum EnumPermissionModule: string
     {
         return match ($this) {
             self::ACTION_CENTER => 'Action Center',
+            self::EXECUTIVE => 'Executive Dashboard',
             self::GOODS_DISTRIBUTION => 'Goods Distribution',
             self::BULLETIN_BOARD => 'Bulletin Board',
             self::COMMUNITY_REPORT => 'Community Reporting',
@@ -47,6 +49,7 @@ enum EnumPermissionModule: string
     {
         return match ($this) {
             self::ACTION_CENTER => 10,
+            self::EXECUTIVE => 5,
             self::GOODS_DISTRIBUTION => 15,
             self::CEMETERY => 20,
             self::COMMUNITY_REPORT => 30,

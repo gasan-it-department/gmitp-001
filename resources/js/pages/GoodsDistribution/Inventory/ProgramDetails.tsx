@@ -1,3 +1,5 @@
+import DisposalList, {type Listing} from '../Disposal/Listing';
+import {PackageMinus} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import goodsDistribution from '@/routes/goodsDistribution';
@@ -12,6 +14,7 @@ import ProgramItems from './ProgramItems';
 import type { CommonProps, InventoryItem, Movement, Options, PageData, Program, ProgramItemRecord, Receipt } from './types';
 
 type ProgramRecords =
+    | { tab: 'disposals'; listing: Listing; canPrepareDisposals: boolean }
     | { tab: 'cooldown' }
     | { tab: 'documents'; documentSettings: DocumentSettings }
     | { tab: 'items'; records: PageData<ProgramItemRecord> }
@@ -25,7 +28,8 @@ const programTabs = [
     { value: 'items', label: 'Items', icon: ClipboardList },
     { value: 'receipts', label: 'Receipts', icon: ReceiptText },
     { value: 'movements', label: 'Movements', icon: ArrowLeftRight },
-    { value: 'dispatches', label: 'Dispatches', icon: Truck },
+    { value: 'dispatches', label: 'Bulk dispatches', icon: Truck },
+    { value: 'disposals', label: 'Disposals', icon: PackageMinus },
     { value: 'documents', label: 'Documents', icon: Files },
     { value: 'cooldown', label: 'Cooldown', icon: Timer },
 ] as const;
@@ -33,6 +37,7 @@ const programTabs = [
 export type ProgramDetailsProps = Omit<CommonProps, 'program'> & {
     program: Program;
     options: Options;
+    canViewDisposals?: boolean;
     canIntakeDistribution?: boolean;
 } & ProgramRecords;
 
@@ -164,6 +169,7 @@ export default function ProgramDetails(props: ProgramDetailsProps) {
                     className="h-auto w-full flex-wrap justify-start gap-1 border border-[#dfe6e1] bg-white p-1 shadow-none"
                 >
                     {programTabs.map(({ value, label, icon: Icon }) => {
+                        if (value === 'disposals' && !props.canViewDisposals) return null;
                         if (value === 'dispatches' && !props.canViewBulk) return null;
 
                         return (
@@ -179,7 +185,9 @@ export default function ProgramDetails(props: ProgramDetailsProps) {
                     })}
                 </TabsList>
             </Tabs>
-            {props.tab === 'cooldown' ? (
+            {props.tab === 'disposals' ? (
+                <DisposalList listing={props.listing} filters={filters} programId={program.id} prepare={props.canPrepareDisposals} />
+            ) : props.tab === 'cooldown' ? (
                 <ProgramCooldown
                     key={`${program.cooldown_enabled}-${program.cooldown_duration}-${program.cooldown_scope}-${program.cooldown_unit}`}
                     program={program}
@@ -253,7 +261,7 @@ export default function ProgramDetails(props: ProgramDetailsProps) {
                                                     <ReceiptPrograms receipt={receipt} />
                                                 </div>
                                             </td>
-                                            <td className={`${cell} text-right @min-[800px]/goods:text-left`}>{receipt.received_on}</td>
+                                            <td className={`${cell} text-right @min-[800px]/goods:text-left`}>{receipt.received_on ?? <span className="rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">Date pending</span>}</td>
                                             <td className={cell}>
                                                 {receipt.source_name}
                                                 <p className="text-xs text-muted-foreground">{receipt.location_name}</p>

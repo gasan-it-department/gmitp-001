@@ -12,6 +12,11 @@ final class StockReceipt extends GoodsModel
 
     protected $casts = ['received_on' => 'date', 'posted_at' => 'datetime', 'voided_at' => 'datetime'];
 
+    public function effectiveReceiptDate(): string
+    {
+        return ($this->received_on ?? $this->posted_at)->toDateString();
+    }
+
     public function lines(): HasMany
     {
         return $this->hasMany(StockReceiptLine::class, 'stock_receipt_id')->orderBy('line_number');

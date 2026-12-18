@@ -10,5 +10,6 @@ enum MovementType: string
     case Reversal = 'reversal';
     case Distribution = 'distribution';
     case BulkDispatch = 'bulk_dispatch';
+    case Disposal = 'disposal';
     case BulkReturn = 'bulk_return';
 }

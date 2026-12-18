@@ -53,7 +53,7 @@ final class PostStockReceiptAction
                 }
                 $this->quantities->assertReceiptLine($line->getAttributes(), $line->base_unit);
                 $line->update(['item_name_snapshot' => $line->item->name, 'program_name_snapshot' => $line->program?->name]);
-                $this->ledger->append($line, $actorId, $kind === ReceiptKind::Opening ? MovementType::Opening : MovementType::Receipt, $line->quantity, 'post:'.$line->id, occurredOn: $receipt->received_on->toDateString());
+                $this->ledger->append($line, $actorId, $kind === ReceiptKind::Opening ? MovementType::Opening : MovementType::Receipt, $line->quantity, 'post:'.$line->id, occurredOn: $receipt->received_on?->toDateString());
             }
             $receipt->update([
                 'status' => ReceiptStatus::Posted->value, 'posted_at' => now(), 'posted_by_user_id' => $actorId,

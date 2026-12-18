@@ -18,6 +18,11 @@ final class DistributionReferenceService
         return $this->next($municipalId, BulkDispatch::class, 'BD');
     }
 
+    public function nextDisposal(string $municipalId): string
+    {
+        return $this->next($municipalId, \App\Core\GoodsDistribution\Models\Disposal::class, 'DSP');
+    }
+
     public function nextReceipt(string $municipalId): string
     {
         return $this->next($municipalId, StockReceipt::class, 'GR', 'receipt_number');

@@ -39,7 +39,7 @@ final class BulkDispatchAllocationService
         $query = StockReceiptLine::query()->where('municipal_id', $dispatch->municipal_id)->where('program_id', $dispatch->program_id)
             ->whereIn('item_id', array_column($lines, 'item_id'))
             ->where(fn ($query) => $query->whereNull('expires_on')->orWhere('expires_on', '>=', today()->toDateString()))
-            ->whereHas('receipt', fn ($query) => $query->where('status', 'posted')->where('storage_location_id', $dispatch->storage_location_id)->where('received_on', '<=', today()->toDateString()));
+            ->whereHas('receipt', fn ($query) => $query->where('status', 'posted')->where('storage_location_id', $dispatch->storage_location_id)->where(fn ($dates) => $dates->whereNull('received_on')->orWhere('received_on', '<=', today()->toDateString())));
         $batches = $lock ? $this->lockBatches($dispatch->municipal_id, $query->pluck('id')->all()) : $query->with('receipt')->get();
         $batches = $batches->sortBy(fn ($batch) => $this->batchOrder($batch));
         $entries = [];
@@ -129,7 +129,7 @@ final class BulkDispatchAllocationService
             if ($batch->receipt->status !== 'posted'
                 || $batch->program_id !== $dispatch->program_id || $batch->receipt->storage_location_id !== $dispatch->storage_location_id
                 || $batch->item_id !== $allocation->line->item_id || $batch->base_unit !== $allocation->base_unit
-                || $batch->receipt->received_on->toDateString() > $date || ($batch->expires_on && $batch->expires_on->toDateString() < $date)
+                || $batch->receipt->effectiveReceiptDate() > $date || ($batch->expires_on && $batch->expires_on->toDateString() < $date)
                 || $this->ledger->balance($batch) < $this->ledger->reserved($batch)) {
                 throw new \DomainException('A reserved batch is unavailable or expired. Cancel or withdraw this approval and review the stock again.');
             }
@@ -243,6 +243,6 @@ final class BulkDispatchAllocationService
 
     private function batchOrder(StockReceiptLine $batch): string
     {
-        return ($batch->expires_on?->toDateString() ?? '9999-12-31').'|'.$batch->receipt->received_on->toDateString().'|'.$batch->id;
+        return ($batch->expires_on?->toDateString() ?? '9999-12-31').'|'.$batch->receipt->effectiveReceiptDate().'|'.$batch->id;
     }
 }

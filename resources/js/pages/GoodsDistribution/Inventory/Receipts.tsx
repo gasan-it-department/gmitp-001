@@ -97,7 +97,7 @@ export default function Receipts({ records, filters, canManage, program, options
                                 </td>
                                 <td className="px-3 py-4 text-xs [overflow-wrap:anywhere] text-[#75827c]">
                                     <span className="block @min-[960px]/goods:hidden">Received</span>
-                                    {receipt.received_on}
+                                    {receipt.received_on ?? <span className="rounded bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">Date pending</span>}
                                 </td>
                                 <td className="min-w-0 px-3 py-3 break-words">
                                     <span className="block text-xs text-[#75827c] @min-[960px]/goods:hidden">Source</span>

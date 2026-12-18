@@ -75,6 +75,7 @@ class MorphMapServiceProvider extends ServiceProvider
             'goods_stock_receipt' => StockReceipt::class,
             'goods_stock_movement' => StockMovement::class,
             'goods_distribution_request' => \App\Core\GoodsDistribution\Models\DistributionRequest::class,
+            'goods_disposal' => \App\Core\GoodsDistribution\Models\Disposal::class,
             'goods_bulk_dispatch' => \App\Core\GoodsDistribution\Models\BulkDispatch::class,
             'feedback_submission' => FeedbackSubmission::class,
             'report_submission' => ReportSubmission::class,

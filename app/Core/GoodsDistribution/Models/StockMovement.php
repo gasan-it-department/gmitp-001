@@ -17,6 +17,7 @@ final class StockMovement extends GoodsModel
     protected $fillable = [
         'municipal_id', 'stock_receipt_line_id', 'base_unit', 'type', 'operation_key', 'quantity',
         'occurred_on', 'posted_at', 'actor_user_id', 'reason', 'reference', 'reverses_movement_id',
+        'disposal_line_id',
         'distribution_stock_allocation_id', 'bulk_dispatch_stock_allocation_id', 'bulk_dispatch_reconciliation_line_id',
     ];
 
@@ -25,6 +26,15 @@ final class StockMovement extends GoodsModel
     protected static function booted(): void
     {
         self::creating(function (self $movement): void {
+            if ($movement->type === MovementType::Disposal->value || $movement->disposal_line_id !== null) {
+                $line = DisposalLine::query()->where('municipal_id', $movement->municipal_id)
+                    ->where('is_active', true)->whereKey($movement->disposal_line_id)->first();
+                if (! $line || $movement->type !== 'disposal' || $line->stock_receipt_line_id !== $movement->stock_receipt_line_id
+                    || $line->base_unit !== $movement->base_unit || $movement->quantity !== '-'.$line->quantity
+                    || ! Disposal::query()->whereKey($line->disposal_id)->where('status', 'approved')->exists()) {
+                    throw new \DomainException('Disposal must deduct the approved batch quantity.');
+                }
+            }
             if ($movement->type === 'bulk_dispatch') {
                 $allocation = BulkDispatchStockAllocation::query()->where('municipal_id', $movement->municipal_id)
                     ->whereKey($movement->bulk_dispatch_stock_allocation_id)->firstOrFail();

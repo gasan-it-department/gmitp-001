@@ -23,8 +23,9 @@ class GoodsDistributionPathGenerator extends DefaultPathGenerator
         $record = $media->model;
         $directory = match (true) {
             $record instanceof DistributionRequest => 'requests',
+            $record instanceof \App\Core\GoodsDistribution\Models\Disposal => 'disposals',
             $record instanceof BulkDispatch => 'bulk-dispatches',
-            default => throw new \LogicException('Goods media must belong to a distribution request or bulk dispatch.'),
+            default => throw new \LogicException('Unsupported goods evidence owner.'),
         };
 
         return sprintf('%s/goods-distribution/%s/%s/%s/%s',

@@ -2,15 +2,15 @@
 
 namespace App\External\Web\Controllers\GoodsDistribution;
 
-use App\Core\GoodsDistribution\Actions\ReadGoodsInventoryAction;
 use App\Core\GoodsDistribution\Actions\ReadBulkDispatchesAction;
+use App\Core\GoodsDistribution\Actions\ReadGoodsInventoryAction;
 use App\Core\GoodsDistribution\Actions\ReadProgramItemsAction;
 use App\Core\GoodsDistribution\Dto\InventoryFiltersDto;
 use App\Core\GoodsDistribution\Enums\CatalogKind;
 use App\Core\GoodsDistribution\Enums\ItemCategory;
 use App\External\Api\Request\GoodsDistribution\InventoryPageRequest;
-use App\External\Api\Resources\GoodsDistribution\CatalogResource;
 use App\External\Api\Resources\GoodsDistribution\BulkDispatchResource;
+use App\External\Api\Resources\GoodsDistribution\CatalogResource;
 use App\External\Api\Resources\GoodsDistribution\InventoryItemResource;
 use App\External\Api\Resources\GoodsDistribution\ProgramItemResource;
 use App\External\Api\Resources\GoodsDistribution\StockMovementResource;
@@ -30,6 +30,7 @@ final class ShowGoodsInventoryController extends Controller
         $common['itemCategories'] = ItemCategory::options();
         $common['canIntakeDistribution'] = $request->user()->can('goods_distribution.requests.intake');
         $common['canViewDistribution'] = $request->user()->can('goods_distribution.requests.view');
+        $common['canViewDisposals'] = $request->user()->can('goods_distribution.disposals.view');
         $common['canViewBulk'] = $request->user()->can('goods_distribution.bulk_dispatches.view');
         $common['canPrepareBulk'] = $request->user()->can('goods_distribution.bulk_dispatches.prepare');
         if (! $read->schemaReady()) {
@@ -45,6 +46,20 @@ final class ShowGoodsInventoryController extends Controller
         }
         if ($screen === 'program') {
             $tab = $filters->get('tab') ?? 'stock';
+            if ($tab === 'disposals') {
+                abort_unless($common['canViewDisposals'], 403);
+                $disposals = app(\App\Core\GoodsDistribution\Actions\ReadDisposalsAction::class);
+                if (! $disposals->ready()) {
+                    return Inertia::render('GoodsDistribution/Disposals', ['screen' => 'unavailable']);
+                }
+                $id = $request->route('programId');
+                $disposalFilters = ['program_id' => $id, 'page' => $filters->get('page'), 'search' => $filters->get('search')];
+
+                return Inertia::render('GoodsDistribution/Inventory/ProgramDetails', [...$common, 'tab' => $tab,
+                    'listing' => $disposals->listing($municipalId, $disposalFilters),
+                    'canPrepareDisposals' => $request->user()->can('goods_distribution.disposals.prepare'),
+                    'options' => $read->options($municipalId, includeInactive: true, includeItems: false)]);
+            }
             if ($tab === 'dispatches') {
                 abort_unless($common['canViewBulk'], 403);
                 $bulkRead = app(ReadBulkDispatchesAction::class);

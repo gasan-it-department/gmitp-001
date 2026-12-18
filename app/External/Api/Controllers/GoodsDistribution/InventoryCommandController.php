@@ -45,6 +45,16 @@ final class InventoryCommandController extends Controller
         return $this->respond(fn () => $action->execute(app('municipal_id'), $request->route('receiptId'), $request->user()->id, $request->validated('draft_fingerprint')));
     }
 
+    public function updateDate(\Illuminate\Http\Request $request, \App\Core\GoodsDistribution\Actions\UpdateReceiptDateAction $action): JsonResponse
+    {
+        $data = $request->validate([
+            'received_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'previous_date' => ['present', 'nullable', 'date_format:Y-m-d'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+        return $this->respond(fn () => $action->execute(app('municipal_id'), $request->route('receiptId'), $request->user()->id, $data));
+    }
+
     public function voidReceipt(VoidStockReceiptRequest $request, VoidStockReceiptAction $action): JsonResponse
     {
         return $this->respond(fn () => $action->execute(app('municipal_id'), $request->route('receiptId'), $request->user()->id, trim($request->validated('reason')), $request->user()->can('goods_distribution.inventory.manage'), $request->user()->can('goods_distribution.inventory.adjust')));

@@ -23,7 +23,7 @@ final class StockReceiptResource extends JsonResource
             ...$this->resource->only(['id', 'receipt_number', 'kind', 'status', 'stock_source_id', 'storage_location_id', 'reference', 'notes', 'lines_count', 'void_reason']),
             'source_name' => $this->status === 'draft' && $this->relationLoaded('source') ? $this->source->name : $this->source_name_snapshot,
             'location_name' => $this->status === 'draft' && $this->relationLoaded('location') ? $this->location->name : $this->storage_location_name_snapshot,
-            'received_on' => $this->received_on->toDateString(), 'posted_at' => $this->posted_at?->toIso8601String(), 'voided_at' => $this->voided_at?->toIso8601String(),
+            'received_on' => $this->received_on?->toDateString(), 'posted_at' => $this->posted_at?->toIso8601String(), 'voided_at' => $this->voided_at?->toIso8601String(),
             'created_by' => $this->whenLoaded('createdBy', fn () => $this->name($this->createdBy)),
             'posted_by' => $this->whenLoaded('postedBy', fn () => $this->name($this->postedBy)),
             'voided_by' => $this->whenLoaded('voidedBy', fn () => $this->name($this->voidedBy)),
